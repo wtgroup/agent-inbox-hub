@@ -1,0 +1,19 @@
+{
+  "id": "hub",
+  "channels": [
+    "hub"
+  ],
+  "channelEnvVars": {
+    "hub": [
+      "HUB_CHANNEL_TOKEN",
+      "HUB_CHANNEL_URL",
+      "HUB_ALLOWED_USER_IDS",
+      "HUB_RATE_LIMIT"
+    ]
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "inbox_root": "/mnt/fnnas/Team/Public/inbox",
+  "hub": {
+    "host": "0.0.0.0",
+    "port": 8080
+  },
+  "delivery": {
+    "retry_max": 3,
+    "retry_delay_seconds": [
+      5,
+      15,
+      60
+    ],
+    "timeout_seconds": 30,
+    "agent_chat_timeout": 60
+  },
+  "message": {
+    "max_size_kb": 1024,
+    "expire_seconds": 300
+  },
+  "agent_response_fields": [
+    "reply",
+    "text",
+    "content",
+    "result",
+    "message"
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "name": "@openclaw/hub",
+  "version": "0.0.1",
+  "description": "Inbox Hub channel plugin for OpenClaw — receive messages from Inbox Hub via HTTP webhook",
+  "type": "module",
+  "openclaw": {
+    "extensions": [
+      "./index.js"
+    ],
+    "setupEntry": "./setup-entry.js",
+    "channel": {
+      "id": "hub",
+      "label": "Inbox Hub",
+      "selectionLabel": "Inbox Hub (Webhook)",
+      "docsPath": "/channels/hub",
+      "docsLabel": "hub",
+      "blurb": "Connect OpenClaw to Inbox Hub for cross-agent messaging via HTTP webhook.",
+      "order": 95
+    },
+    "install": {
+      "npmSpec": "@openclaw/hub",
+      "defaultChoice": "npm",
+      "minHostVersion": ">=2026.4.10"
+    }
+  }
+}

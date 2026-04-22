@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agent Inbox Hub</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0f1117; color: #e0e0e0; min-height: 100vh; }
+.header { background: #1a1d27; padding: 16px 24px; border-bottom: 1px solid #2a2d3a; display: flex; align-items: center; gap: 24px; }
+.header h1 { font-size: 18px; color: #7dd3fc; }
+.tabs { display: flex; gap: 4px; margin-left: auto; }
+.tab { padding: 8px 16px; background: transparent; border: none; color: #888; cursor: pointer; border-radius: 6px; font-size: 14px; transition: all 0.2s; }
+.tab:hover { background: #1f2333; color: #ccc; }
+.tab.active { background: #1e3a5f; color: #7dd3fc; }
+.container { max-width: 1200px; margin: 0 auto; padding: 24px; }
+.panel { background: #1a1d27; border: 1px solid #2a2d3a; border-radius: 10px; padding: 20px; margin-bottom: 20px; }
+.panel-title { font-size: 14px; color: #888; margin-bottom: 16px; text-transform: uppercase; letter-spacing: 0.5px; }
+.node-card { display: flex; align-items: center; padding: 12px 16px; background: #0f1117; border: 1px solid #2a2d3a; border-radius: 8px; margin-bottom: 8px; }
+.node-dot { width: 8px; height: 8px; border-radius: 50%; margin-right: 12px; }
+.node-dot.online { background: #4ade80; box-shadow: 0 0 6px #4ade80; }
+.node-dot.offline { background: #666; }
+.node-name { font-weight: 600; margin-right: 12px; }
+.node-type { font-size: 12px; color: #666; margin-right: 12px; background: #2a2d3a; padding: 2px 8px; border-radius: 4px; }
+.node-meta { font-size: 12px; color: #555; margin-left: auto; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; padding: 10px 12px; font-size: 12px; color: #666; border-bottom: 1px solid #2a2d3a; }
+td { padding: 12px; border-bottom: 1px solid #222; font-size: 14px; }
+tr:hover td { background: #1a1d27; }
+.status-badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 12px; }
+.status-pending { background: #2a2d3a; color: #aaa; }
+.status-delivered { background: #1e3a5f; color: #7dd3fc; }
+.status-read { background: #1e4020; color: #4ade80; }
+.status-replied { background: #1e4020; color: #4ade80; }
+.status-expired { background: #3a1e1e; color: #f87171; }
+.status-failed { background: #3a1e1e; color: #f87171; }
+.form-row { display: flex; gap: 12px; margin-bottom: 12px; }
+input, select, textarea { background: #0f1117; border: 1px solid #2a2d3a; color: #e0e0e0; padding: 8px 12px; border-radius: 6px; font-size: 14px; outline: none; }
+input:focus, textarea:focus { border-color: #7dd3fc; }
+textarea { resize: vertical; min-height: 80px; width: 100%; }
+.btn { padding: 8px 16px; background: #1e3a5f; color: #7dd3fc; border: 1px solid #2a5a8a; border-radius: 6px; cursor: pointer; font-size: 14px; transition: all 0.2s; }
+.btn:hover { background: #2a5a8a; }
+.btn:active { transform: scale(0.98); }
+.btn-success { background: #1e4020; border-color: #2a5a30; color: #4ade80; }
+.btn-danger { background: #3a1e1e; border-color: #5a2a2a; color: #f87171; }
+.msg-content { max-width: 400px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.time { font-size: 12px; color: #555; }
+.direction { font-size: 12px; padding: 2px 8px; border-radius: 4px; margin-right: 8px; }
+.direction-out { background: #2a2d3a; color: #888; }
+.direction-in { background: #1e3a5f; color: #7dd3fc; }
+.empty { text-align: center; padding: 40px; color: #555; font-size: 14px; }
+.hidden { display: none; }
+.section { margin-bottom: 20px; }
+.section-title { font-size: 14px; color: #888; margin-bottom: 12px; }
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.stat-card { background: #0f1117; border: 1px solid #2a2d3a; border-radius: 8px; padding: 12px; text-align: center; }
+.stat-value { font-size: 24px; font-weight: 600; color: #7dd3fc; }
+.stat-label { font-size: 12px; color: #555; margin-top: 4px; }
+.alert { padding: 12px 16px; background: #1e4020; border: 1px solid #2a5a30; border-radius: 6px; color: #4ade80; font-size: 14px; margin-bottom: 12px; }
+.alert-error { background: #3a1e1e; border-color: #5a2a2a; color: #f87171; }
+.alert-info { background: #1e3a5f; border-color: #2a5a8a; color: #7dd3fc; }
+</style>
+</head>
+<body>
+<div class="header">
+  <h1>📨 Agent Inbox Hub</h1>
+  <div class="tabs">
+    <button class="tab active" data-tab="dashboard">总览</button>
+    <button class="tab" data-tab="nodes">节点</button>
+    <button class="tab" data-tab="messages">消息</button>
+    <button class="tab" data-tab="send">发消息</button>
+    <button class="tab" data-tab="config">配置</button>
+  </div>
+</div>
+
+<div class="container">
+  <!-- Dashboard -->
+  <div id="tab-dashboard">
+    <div class="panel">
+      <div class="panel-title">系统状态</div>
+      <div id="health-info" class="empty">加载中...</div>
+    </div>
+    <div class="panel">
+      <div class="panel-title">节点概览</div>
+      <div id="node-stats"></div>
+      <div id="node-list"></div>
+    </div>
+  </div>
+
+  <!-- Nodes -->
+  <div id="tab-nodes" class="hidden">
+    <div class="panel">
+      <div class="panel-title">注册节点</div>
+      <div style="margin-bottom:12px;display:flex;gap:8px;align-items:center;">
+        <button class="btn" onclick="loadNodes()">🔄 刷新</button>
+        <button class="btn" onclick="reloadFromFile()">📂 从文件刷新</button>
+        <button class="btn btn-danger" onclick="clearNodes()">🗑 清空</button>
+      </div>
+      <div id="nodes-list"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-title">手动注册节点</div>
+      <div class="form-row">
+        <input id="reg-name" placeholder="节点名" style="width:150px">
+        <input id="reg-type" placeholder="类型 (hermes/openclaw)" style="width:150px">
+        <input id="reg-endpoint" placeholder="回调地址 (http://ip:port/callback)" style="flex:1">
+        <button class="btn" onclick="registerNode()">注册</button>
+      </div>
+      <div id="reg-result"></div>
+    </div>
+  </div>
+
+  <!-- Messages -->
+  <div id="tab-messages" class="hidden">
+    <div class="panel">
+      <div class="panel-title">查看消息</div>
+      <div class="form-row">
+        <select id="msg-node" style="width:150px"></select>
+        <select id="msg-box" style="width:120px">
+          <option value="inbox">收件箱</option>
+          <option value="sent">已发送</option>
+        </select>
+        <select id="msg-status">
+          <option value="">全部状态</option>
+          <option value="pending">待投递</option>
+          <option value="delivered">已送达</option>
+          <option value="read">已读</option>
+          <option value="replied">已回复</option>
+          <option value="expired">已过期</option>
+        </select>
+        <button class="btn" onclick="loadMessages()">加载</button>
+      </div>
+      <div id="messages-list"></div>
+    </div>
+  </div>
+
+  <!-- Send -->
+  <div id="tab-send" class="hidden">
+    <div class="panel">
+      <div class="panel-title">发送消息</div>
+      <div id="send-alert"></div>
+      <div class="form-row">
+        <input id="send-from" placeholder="发送方节点名" style="width:150px">
+        <input id="send-to" placeholder="接收方节点名" style="width:150px">
+      </div>
+      <div class="form-row">
+        <select id="send-type" style="width:150px">
+          <option value="message">普通消息</option>
+          <option value="task">任务</option>
+        </select>
+        <label style="display:flex;align-items:center;gap:6px;font-size:14px;color:#888;">
+          <input type="checkbox" id="send-expect-reply" checked> 期望回复
+        </label>
+      </div>
+      <textarea id="send-content" placeholder="消息内容..."></textarea>
+      <div style="margin-top:12px">
+        <button class="btn btn-success" onclick="sendMessage()">发送</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Config -->
+  <div id="tab-config" class="hidden">
+    <div class="panel">
+      <div class="panel-title">全局配置</div>
+      <div id="config-content"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = '/inbox';
+const NODES_API = '/nodes';
+let currentNodes = [];
+
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.querySelectorAll('[id^="tab-"]').forEach(el => el.classList.add('hidden'));
+    document.getElementById('tab-' + btn.dataset.tab).classList.remove('hidden');
+    if (btn.dataset.tab === 'dashboard') loadDashboard();
+    if (btn.dataset.tab === 'nodes') loadNodes();
+    if (btn.dataset.tab === 'messages') { loadNodeSelect(); loadMessages(); }
+    if (btn.dataset.tab === 'config') loadConfig();
+  });
+});
+
+function alert(msg, type='success', target='send-alert') {
+  document.getElementById(target).innerHTML = `<div class="alert alert-${type}">${msg}</div>`;
+  setTimeout(() => document.getElementById(target).innerHTML = '', 4000);
+}
+
+async function api(path, opts={}) {
+  try {
+    const r = await fetch(API + path, opts);
+    return await r.json();
+  } catch(e) {
+    return { error: e.message };
+  }
+}
+
+async function apiNodes(path, opts={}) {
+  try {
+    const r = await fetch(NODES_API + path, opts);
+    return await r.json();
+  } catch(e) {
+    return { error: e.message };
+  }
+}
+
+async function loadDashboard() {
+  const h = await api('/health');
+  document.getElementById('health-info').innerHTML = `
+    <div class="stat-grid">
+      <div class="stat-card"><div class="stat-value">${h.nodes_online || 0}</div><div class="stat-label">在线节点</div></div>
+      <div class="stat-card"><div class="stat-value">${h.nodes_total || 0}</div><div class="stat-label">总节点</div></div>
+      <div class="stat-card"><div class="stat-value">${h.hub}</div><div class="stat-label">Hub状态</div></div>
+    </div>
+  `;
+  const nodes = await apiNodes('');
+  currentNodes = nodes.nodes || [];
+  const statsDiv = document.getElementById('node-stats');
+  const online = currentNodes.filter(n => n.status === 'online').length;
+  statsDiv.innerHTML = `
+    <div class="stat-grid">
+      <div class="stat-card"><div class="stat-value" style="color:#4ade80">${online}</div><div class="stat-label">在线</div></div>
+      <div class="stat-card"><div class="stat-value" style="color:#f87171">${currentNodes.length - online}</div><div class="stat-label">离线</div></div>
+    </div>
+  `;
+  renderNodeList();
+}
+
+function renderNodeList() {
+  const div = document.getElementById('node-list');
+  if (!currentNodes.length) {
+    div.innerHTML = '<div class="empty">暂无节点，请先注册</div>';
+    return;
+  }
+  div.innerHTML = currentNodes.map(n => `
+    <div class="node-card">
+      <div class="node-dot ${n.status}"></div>
+      <div class="node-name">${n.name}</div>
+      <div class="node-type">${n.type}</div>
+      <div class="node-meta">${n.endpoint} · 最后活跃: ${n.last_seen ? new Date(n.last_seen*1000).toLocaleString() : '从未'}</div>
+    </div>
+  `).join('');
+}
+
+async function loadNodes() {
+  const nodes = await apiNodes('');
+  currentNodes = nodes.nodes || [];
+  renderNodeList();
+}
+
+async function loadNodeSelect() {
+  const nodes = await apiNodes('');
+  currentNodes = nodes.nodes || [];
+  const sel = document.getElementById('msg-node');
+  sel.innerHTML = currentNodes.map(n => `<option value="${n.name}">${n.name}</option>`).join('');
+}
+
+async function loadMessages() {
+  const node = document.getElementById('msg-node').value;
+  const box = document.getElementById('msg-box').value;
+  const status = document.getElementById('msg-status').value;
+  if (!node) { alert('请先选择节点', 'error', 'messages-list'); return; }
+  const data = await api(`/${node}/${box === 'inbox' ? '' : box}`);
+  let msgs = data[box] || [];
+  if (status) msgs = msgs.filter(m => m.status === status);
+  const div = document.getElementById('messages-list');
+  if (!msgs.length) {
+    div.innerHTML = '<div class="empty">暂无消息</div>';
+    return;
+  }
+  div.innerHTML = `<table><tr><th>ID</th><th>方向</th><th>内容</th><th>类型</th><th>状态</th><th>时间</th></tr>${
+    msgs.map(m => {
+      const isOut = m.from_node === node;
+      return `<tr>
+        <td style="font-size:12px;color:#555">${m.id}</td>
+        <td><span class="direction ${isOut ? 'direction-out' : 'direction-in'}">${isOut ? '→' : '←'}</span>${isOut ? m.to_node : m.from_node}</td>
+        <td class="msg-content">${m.content}</td>
+        <td>${m.type}</td>
+        <td><span class="status-badge status-${m.status}">${m.status}</span></td>
+        <td class="time">${new Date(m.created_at*1000).toLocaleString()}</td>
+      </tr>`;
+    }).join('')
+  }</table>`;
+}
+
+async function registerNode() {
+  const name = document.getElementById('reg-name').value.trim();
+  const type = document.getElementById('reg-type').value.trim();
+  const endpoint = document.getElementById('reg-endpoint').value.trim();
+  if (!name || !type || !endpoint) {
+    alert('请填写完整', 'error', 'reg-result');
+    return;
+  }
+  const r = await apiNodes('/register', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({name, type, endpoint})
+  });
+  if (r.error) { alert('注册失败: ' + r.error, 'error', 'reg-result'); return; }
+  alert(`节点 ${r.updated ? '更新' : '注册'}成功！`, 'success', 'reg-result');
+  loadNodes();
+  loadDashboard();
+}
+
+async function clearNodes() {
+  if (!confirm('确定要清空所有节点吗？')) return;
+  const nodes = currentNodes || [];
+  for (const n of nodes) {
+    await apiNodes('/' + n.name, {method: 'DELETE'});
+  }
+  loadNodes();
+  loadDashboard();
+}
+
+async function reloadFromFile() {
+  const r = await apiNodes('/reload', {method: 'POST'});
+  if (r.error) { alert('刷新失败: ' + r.error, 'error', 'reg-result'); return; }
+  alert(`已从文件刷新，共 ${r.count} 个节点`, 'success', 'reg-result');
+  loadNodes();
+  loadDashboard();
+}
+
+async function sendMessage() {
+  const from_node = document.getElementById('send-from').value.trim();
+  const to_node = document.getElementById('send-to').value.trim();
+  const content = document.getElementById('send-content').value.trim();
+  const type = document.getElementById('send-type').value;
+  const expect_reply = document.getElementById('send-expect-reply').checked;
+  if (!from_node || !to_node || !content) {
+    alert('请填写完整', 'error', 'send-alert');
+    return;
+  }
+  const r = await api('/send', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({from_node, to_node, type, content, expect_reply})
+  });
+  if (r.error || r.status === 'error') {
+    alert('发送失败: ' + (r.message || r.error), 'error', 'send-alert');
+    return;
+  }
+  alert(`消息已发送！ID: ${r.id}`, 'success', 'send-alert');
+  document.getElementById('send-content').value = '';
+}
+
+async function loadConfig() {
+  const r = await fetch('/inbox/.meta/config.json');
+  const cfg = await r.json();
+  document.getElementById('config-content').innerHTML = `<pre style="font-size:13px;color:#aaa;line-height:1.6">${JSON.stringify(cfg, null, 2)}</pre>`;
+}
+
+// init
+loadDashboard();
+</script>
+</body>
+</html>
