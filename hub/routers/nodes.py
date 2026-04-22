@@ -57,6 +57,7 @@ async def register_node(req: RegisterRequest) -> RegisterResponse:
 @router.get("")
 async def list_nodes() -> dict:
     reg = get_registry()
+    reg.reload()  # 每次读取都从文件同步，保证一致性
     return {"nodes": reg.list_all()}
 
 

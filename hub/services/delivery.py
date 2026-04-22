@@ -148,7 +148,7 @@ class DeliveryService:
                     return None  # 响应由 /receive 端点处理
                 else:
                     _log().error(
-                        f"[delivery] Hermes 返回 {resp.status_code}: {resp.text[:200]}"
+                        f"[delivery] {msg.receiver} 返回 {resp.status_code}: {resp.text[:200]}"
                     )
                     await self._retry_deliver(msg, target, attempt=1)
                     return None

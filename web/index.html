@@ -93,8 +93,19 @@ textarea { resize: vertical; min-height: 80px; width: 100%; }
       <div class="panel-title">注册节点</div>
       <div style="margin-bottom:12px;display:flex;gap:8px;align-items:center;">
         <button class="btn" onclick="loadNodes()">🔄 刷新</button>
-        <button class="btn" onclick="reloadFromFile()">📂 从文件刷新</button>
         <button class="btn btn-danger" onclick="clearNodes()">🗑 清空</button>
+      </div>
+      <div id="nodes-edit-form" class="hidden" style="margin-bottom:16px;padding:16px;background:#0f1117;border:1px solid #2a5a8a;border-radius:8px;">
+        <div style="font-size:14px;color:#7dd3fc;margin-bottom:12px;">✏️ 编辑节点</div>
+        <div class="form-row">
+          <input id="edit-name" placeholder="节点名" style="width:150px" readonly>
+          <input id="edit-type" placeholder="类型" style="width:150px">
+          <input id="edit-endpoint" placeholder="chat_endpoint" style="flex:1">
+        </div>
+        <div style="margin-top:8px;display:flex;gap:8px;">
+          <button class="btn btn-success" onclick="saveNodeEdit()">💾 保存</button>
+          <button class="btn" onclick="cancelNodeEdit()">取消</button>
+        </div>
       </div>
       <div id="nodes-list"></div>
     </div>
@@ -232,7 +243,7 @@ async function loadDashboard() {
 }
 
 function renderNodeList() {
-  const div = document.getElementById('node-list');
+  const div = document.getElementById('nodes-list');
   if (!currentNodes.length) {
     div.innerHTML = '<div class="empty">暂无节点，请先注册</div>';
     return;
@@ -242,7 +253,9 @@ function renderNodeList() {
       <div class="node-dot ${n.status}"></div>
       <div class="node-name">${n.name}</div>
       <div class="node-type">${n.type}</div>
-      <div class="node-meta">${n.endpoint} · 最后活跃: ${n.last_seen ? new Date(n.last_seen*1000).toLocaleString() : '从未'}</div>
+      <div class="node-meta">${n.chat_endpoint}</div>
+      <button class="btn" style="margin-left:12px;padding:4px 10px;font-size:12px;" onclick="editNode('${n.name}')">✏️</button>
+      <button class="btn btn-danger" style="margin-left:4px;padding:4px 10px;font-size:12px;" onclick="deleteNode('${n.name}')">🗑</button>
     </div>
   `).join('');
 }
@@ -251,6 +264,44 @@ async function loadNodes() {
   const nodes = await apiNodes('');
   currentNodes = nodes.nodes || [];
   renderNodeList();
+}
+
+function editNode(name) {
+  const n = currentNodes.find(x => x.name === name);
+  if (!n) return;
+  document.getElementById('edit-name').value = n.name;
+  document.getElementById('edit-type').value = n.type;
+  document.getElementById('edit-endpoint').value = n.chat_endpoint || '';
+  document.getElementById('nodes-edit-form').classList.remove('hidden');
+}
+
+async function saveNodeEdit() {
+  const name = document.getElementById('edit-name').value.trim();
+  const type = document.getElementById('edit-type').value.trim();
+  const endpoint = document.getElementById('edit-endpoint').value.trim();
+  if (!name || !type || !endpoint) { alert('请填写完整', 'error', 'reg-result'); return; }
+  const r = await apiNodes('/register', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({name, type, endpoint})
+  });
+  if (r.error) { alert('保存失败: ' + r.error, 'error', 'reg-result'); return; }
+  cancelNodeEdit();
+  loadNodes();
+}
+
+function cancelNodeEdit() {
+  document.getElementById('nodes-edit-form').classList.add('hidden');
+  document.getElementById('edit-name').value = '';
+  document.getElementById('edit-type').value = '';
+  document.getElementById('edit-endpoint').value = '';
+}
+
+async function deleteNode(name) {
+  if (!confirm(`确定删除节点 ${name}？`)) return;
+  const r = await apiNodes('/' + name, {method: 'DELETE'});
+  if (r.error) { alert('删除失败: ' + r.error, 'error', 'reg-result'); return; }
+  loadNodes();
 }
 
 async function loadNodeSelect() {
@@ -313,14 +364,6 @@ async function clearNodes() {
   for (const n of nodes) {
     await apiNodes('/' + n.name, {method: 'DELETE'});
   }
-  loadNodes();
-  loadDashboard();
-}
-
-async function reloadFromFile() {
-  const r = await apiNodes('/reload', {method: 'POST'});
-  if (r.error) { alert('刷新失败: ' + r.error, 'error', 'reg-result'); return; }
-  alert(`已从文件刷新，共 ${r.count} 个节点`, 'success', 'reg-result');
   loadNodes();
   loadDashboard();
 }
