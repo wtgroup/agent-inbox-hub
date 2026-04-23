@@ -72,7 +72,7 @@ class DeliveryService:
         )
         self._timeout = config.get("delivery", {}).get("agent_chat_timeout", 60)
         # Hub 自身的 URL，供 Hermes POST 响应回来
-        self._hub_url = config.get("hub", {}).get("url", "http://localhost:8080")
+        self.message_endpoint = config.get("hub", {}).get("message_endpoint", "http://localhost:8080/inbox/send")
 
     def get_node(self, name: str) -> Optional[dict]:
         return _get_nodes().get(name)
@@ -112,14 +112,26 @@ class DeliveryService:
             )
             return None
 
-        # 构建 POST body（Hermes webhook 会用 payload 渲染 prompt）
-        payload = {
-            "content": msg.content,
-            "hub_url": self._hub_url,
-            "msg_id": msg.id,
-            "sender": msg.sender,
-            "receiver": msg.receiver,
-        }
+        # 根据节点类型构建不同格式的 payload
+        node_type = target.get("type", "hermes")
+        if node_type == "openclaw":
+            # openclaw 期望: token, from, text
+            payload = {
+                "token": target.get("secret", ""),
+                "from": msg.sender,
+                "text": msg.content,
+            }
+        else:
+            # hermes / 默认格式  要和 hermes 的 config.yml 呼应
+            payload = {
+                "content" : msg.content,            # To Hermes agent 消息内容
+                "hub_url" : self.message_endpoint,  # 提示 Hermes 回复消息的回调地址
+                "msg_id"  : msg.id,
+                "reply_to": msg.reply_to,
+                "sender"  : msg.sender,             # 消息发送者，对应的，提示词里提示回复的目标
+                "receiver": msg.receiver,
+            }
+        _log().info(f"[delivery] payload for {msg.receiver}: {payload}")
 
         # Hermes 会查找 route 对应的 deliver=hub 配置，
         # 然后用 deliver_extra 中的 hub_url POST 响应回来
@@ -130,7 +142,7 @@ class DeliveryService:
                     json=payload,
                     headers={"Content-Type": "application/json"},
                 )
-                if resp.status_code in (200, 202):
+                if resp.status_code in (200, 202, 204):
                     update_message_status(
                         Session.make_session_id(msg.sender, msg.receiver),
                         msg.id,
@@ -185,13 +197,21 @@ class DeliveryService:
         await asyncio.sleep(delay)
 
         webhook_url = target.get("chat_endpoint", "")
-        payload = {
-            "content": msg.content,
-            "hub_url": self._hub_url,
-            "msg_id": msg.id,
-            "sender": msg.sender,
-            "receiver": msg.receiver,
-        }
+        node_type = target.get("type", "hermes")
+        if node_type == "openclaw":
+            payload = {
+                "token": target.get("secret", ""),
+                "from": msg.sender,
+                "text": msg.content,
+            }
+        else:
+            payload = {
+                "content": msg.content,
+                "hub_url": self._hub_url,
+                "msg_id": msg.id,
+                "sender": msg.sender,
+                "receiver": msg.receiver,
+            }
 
         try:
             async with httpx.AsyncClient(timeout=self._timeout) as client:
@@ -200,7 +220,7 @@ class DeliveryService:
                     json=payload,
                     headers={"Content-Type": "application/json"},
                 )
-                if resp.status_code in (200, 202):
+                if resp.status_code in (200, 202, 204):
                     update_message_status(
                         Session.make_session_id(msg.sender, msg.receiver),
                         msg.id,
@@ -209,7 +229,7 @@ class DeliveryService:
                     )
                     return
                 else:
-                    _log().error(f"[delivery] 重试 {attempt} 返回 {resp.status_code}")
+                    _log().error(f"[delivery] 重试 {attempt} 返回 {resp.status_code}: {resp.text[:200]}")
         except Exception as e:
             _log().error(f"[delivery] 重试 {attempt} 异常: {e}")
 

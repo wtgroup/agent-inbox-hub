@@ -43,7 +43,6 @@ async def _deliver_async(msg: Message, trace_id: str) -> None:
 
 @router.post("/send")
 async def send_message(request: Request, background: BackgroundTasks, response: Response) -> dict:
-    body_raw = await request.body()
     import logging
     logger = _get_logger()
 
@@ -54,8 +53,8 @@ async def send_message(request: Request, background: BackgroundTasks, response: 
     set_trace_id(trace_id)
     response.headers["X-Trace-Id"] = trace_id
 
-    logger.warning(f"[inbox] RAW BODY ({len(body_raw)} bytes): {body_raw!r}")
     body = await request.json()
+    logger.warning(f"[inbox] RAW BODY ({len(body)} chars): {body}")
     sender = body.get("from") or body.get("sender") or ""
     receiver = body.get("to") or body.get("receiver") or ""
     content = body.get("content", "")

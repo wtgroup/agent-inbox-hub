@@ -88,7 +88,7 @@ textarea { resize: vertical; min-height: 80px; width: 100%; }
   </div>
 
   <!-- Nodes -->
-  <div id="tab-nodes" class="hidden">
+    <div id="tab-nodes" class="hidden">
     <div class="panel">
       <div class="panel-title">注册节点</div>
       <div style="margin-bottom:12px;display:flex;gap:8px;align-items:center;">
@@ -99,8 +99,14 @@ textarea { resize: vertical; min-height: 80px; width: 100%; }
         <div style="font-size:14px;color:#7dd3fc;margin-bottom:12px;">✏️ 编辑节点</div>
         <div class="form-row">
           <input id="edit-name" placeholder="节点名" style="width:150px" readonly>
-          <input id="edit-type" placeholder="类型" style="width:150px">
+          <select id="edit-type" style="width:150px;background:#0f1117;border:1px solid #2a2d3a;color:#e0e0e0;padding:8px 12px;border-radius:6px;font-size:14px;">
+            <option value="hermes">hermes</option>
+            <option value="openclaw">openclaw</option>
+          </select>
           <input id="edit-endpoint" placeholder="chat_endpoint" style="flex:1">
+        </div>
+        <div class="form-row" style="margin-top:8px;">
+          <input id="edit-secret" type="password" placeholder="token（不填则保持不变）" style="flex:1">
         </div>
         <div style="margin-top:8px;display:flex;gap:8px;">
           <button class="btn btn-success" onclick="saveNodeEdit()">💾 保存</button>
@@ -113,15 +119,23 @@ textarea { resize: vertical; min-height: 80px; width: 100%; }
       <div class="panel-title">手动注册节点</div>
       <div class="form-row">
         <input id="reg-name" placeholder="节点名" style="width:150px">
-        <input id="reg-type" placeholder="类型 (hermes/openclaw)" style="width:150px">
-        <input id="reg-endpoint" placeholder="回调地址 (http://ip:port/callback)" style="flex:1">
+        <select id="reg-type" style="width:150px;background:#0f1117;border:1px solid #2a2d3a;color:#e0e0e0;padding:8px 12px;border-radius:6px;font-size:14px;">
+          <option value="hermes">hermes</option>
+          <option value="openclaw">openclaw</option>
+        </select>
+        <input id="reg-endpoint" placeholder="回调地址" style="flex:1">
+      </div>
+      <div class="form-row" style="margin-top:8px;">
+        <input id="reg-secret" type="password" placeholder="token（可选）" style="flex:1">
+      </div>
+      <div style="margin-top:12px">
         <button class="btn" onclick="registerNode()">注册</button>
       </div>
       <div id="reg-result"></div>
     </div>
   </div>
 
-  <!-- Messages -->
+<!-- Messages -->
   <div id="tab-messages" class="hidden">
     <div class="panel">
       <div class="panel-title">查看消息</div>
@@ -253,7 +267,7 @@ function renderNodeList() {
       <div class="node-dot ${n.status}"></div>
       <div class="node-name">${n.name}</div>
       <div class="node-type">${n.type}</div>
-      <div class="node-meta">${n.chat_endpoint}</div>
+      <div class="node-meta">${n.chat_endpoint}${n.secret ? ' · 🔒' : ''}</div>
       <button class="btn" style="margin-left:12px;padding:4px 10px;font-size:12px;" onclick="editNode('${n.name}')">✏️</button>
       <button class="btn btn-danger" style="margin-left:4px;padding:4px 10px;font-size:12px;" onclick="deleteNode('${n.name}')">🗑</button>
     </div>
@@ -272,6 +286,7 @@ function editNode(name) {
   document.getElementById('edit-name').value = n.name;
   document.getElementById('edit-type').value = n.type;
   document.getElementById('edit-endpoint').value = n.chat_endpoint || '';
+  document.getElementById('edit-secret').value = n.secret ? '········' : '';
   document.getElementById('nodes-edit-form').classList.remove('hidden');
 }
 
@@ -279,11 +294,14 @@ async function saveNodeEdit() {
   const name = document.getElementById('edit-name').value.trim();
   const type = document.getElementById('edit-type').value.trim();
   const endpoint = document.getElementById('edit-endpoint').value.trim();
+  const secret = document.getElementById('edit-secret').value.trim();
   if (!name || !type || !endpoint) { alert('请填写完整', 'error', 'reg-result'); return; }
+  const body = {name, type, endpoint};
+  if (secret && secret !== '········') body.secret = secret;  // 空或掩码不更新
   const r = await apiNodes('/register', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({name, type, endpoint})
+    body: JSON.stringify(body)
   });
   if (r.error) { alert('保存失败: ' + r.error, 'error', 'reg-result'); return; }
   cancelNodeEdit();
@@ -293,8 +311,9 @@ async function saveNodeEdit() {
 function cancelNodeEdit() {
   document.getElementById('nodes-edit-form').classList.add('hidden');
   document.getElementById('edit-name').value = '';
-  document.getElementById('edit-type').value = '';
+  document.getElementById('edit-type').value = 'hermes';
   document.getElementById('edit-endpoint').value = '';
+  document.getElementById('edit-secret').value = '';
 }
 
 async function deleteNode(name) {
@@ -343,17 +362,23 @@ async function registerNode() {
   const name = document.getElementById('reg-name').value.trim();
   const type = document.getElementById('reg-type').value.trim();
   const endpoint = document.getElementById('reg-endpoint').value.trim();
+  const secret = document.getElementById('reg-secret').value.trim();
   if (!name || !type || !endpoint) {
     alert('请填写完整', 'error', 'reg-result');
     return;
   }
+  const body = {name, type, endpoint};
+  if (secret) body.secret = secret;
   const r = await apiNodes('/register', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({name, type, endpoint})
+    body: JSON.stringify(body)
   });
   if (r.error) { alert('注册失败: ' + r.error, 'error', 'reg-result'); return; }
   alert(`节点 ${r.updated ? '更新' : '注册'}成功！`, 'success', 'reg-result');
+  document.getElementById('reg-name').value = '';
+  document.getElementById('reg-endpoint').value = '';
+  document.getElementById('reg-secret').value = '';
   loadNodes();
   loadDashboard();
 }
