@@ -8,7 +8,7 @@ from hub.storage.session_storage import write_message, _next_seq
 from hub.services.delivery import DeliveryService
 from hub.services.loop_prevention import get_loop_prevention_service
 from hub.services.session import get_session_manager
-from hub.utils.trace import generate_trace_id, set_trace_id, get_trace_id, TraceIdLoggerAdapter
+from hub.utils.trace import generate_trace_id, set_trace_id, get_trace_id, TraceIdLoggerAdapter, trace_task
 import os
 import logging
 from typing import Optional
@@ -40,8 +40,7 @@ def _get_logger():
     return _inbox_logger_base or logging.getLogger("hub.inbox")
 
 
-async def _deliver_async(msg: Message, trace_id: str) -> None:
-    set_trace_id(trace_id)
+async def _deliver_async(msg: Message) -> None:
     delivery = get_delivery()
     await delivery.deliver(msg)
 
@@ -163,7 +162,7 @@ async def send_message(
     write_message(msg)
 
     # 后台异步投递到目标 Agent
-    background.add_task(_deliver_async, msg, trace_id)
+    background.add_task(_deliver_async, msg)
 
     return {
         "status": "ok",

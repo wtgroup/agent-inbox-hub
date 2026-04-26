@@ -111,25 +111,7 @@ class DeliveryService:
             )
             return None
 
-        # 根据节点类型构建不同格式的 payload
-        node_type = target.get("type", "hermes")
-        if node_type == "openclaw":
-            # openclaw 期望: token, from, text
-            payload = {
-                "token": target.get("secret", ""),
-                "from": msg.sender,
-                "text": msg.content,
-            }
-        else:
-            # hermes / 默认格式 — 单向投递，不包含回调参数
-            payload = {
-                "content" : msg.content,             # To Hermes agent 消息内容
-                "reply_to": msg.reply_to,
-                "sender"  : msg.sender,              # 消息发送者
-                "receiver": msg.receiver,
-                "callback": self.message_endpoint,   # 回调 URL"
-            }
-        _log().info(f"[delivery] payload for {msg.receiver}: {payload}")
+        payload = self.build_payload(msg, target)
 
         # Hermes 处理消息，但不通过 Hub 返回响应（避免机器人循环）
         try:
@@ -176,6 +158,28 @@ class DeliveryService:
             )
             return None
 
+    def build_payload(self, msg, target):
+         # 根据节点类型构建不同格式的 payload
+        node_type = target.get("type", "hermes")
+        if node_type == "openclaw":
+            # openclaw 期望: token, from, text
+            payload = {
+                "token": target.get("secret", ""),
+                "from": msg.sender,
+                "text": msg.content,
+            }
+        else:
+            # hermes / 默认格式 — 单向投递，不包含回调参数
+            payload = {
+                "content" : msg.content,             # To Hermes agent 消息内容
+                "reply_to": msg.reply_to,
+                "sender"  : msg.sender,              # 消息发送者
+                "receiver": msg.receiver,
+                "callback": self.message_endpoint,   # 回调 URL"
+            }
+        _log().info(f"[delivery] payload for {msg.receiver}: {payload}")
+        return payload
+
     async def _retry_deliver(
         self, msg: Message, target: dict, attempt: int
     ) -> None:
@@ -194,21 +198,7 @@ class DeliveryService:
         await asyncio.sleep(delay)
 
         webhook_url = target.get("chat_endpoint", "")
-        node_type = target.get("type", "hermes")
-        if node_type == "openclaw":
-            payload = {
-                "token": target.get("secret", ""),
-                "from": msg.sender,
-                "text": msg.content,
-            }
-        else:
-            payload = {
-                "content": msg.content,
-                "hub_url": self._hub_url,
-                "msg_id": msg.id,
-                "sender": msg.sender,
-                "receiver": msg.receiver,
-            }
+        payload = self.build_payload(msg, target)
 
         try:
             async with httpx.AsyncClient(timeout=self._timeout) as client:

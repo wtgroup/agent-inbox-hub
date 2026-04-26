@@ -613,9 +613,9 @@ function createHubPlugin() {
     },
   });
   console.error('[inbox_hub] createChatChannelPlugin returned');
-  console.error('[hub]   plugin keys:', Object.keys(plugin).join(', '));
-  console.error('[hub]   typeof plugin.gateway:', typeof plugin.gateway);
-  console.error('[hub]   typeof plugin.gateway?.startAccount:', typeof plugin.gateway?.startAccount);
+  console.error('[inbox_hub]   plugin keys:', Object.keys(plugin).join(', '));
+  console.error('[inbox_hub]   typeof plugin.gateway:', typeof plugin.gateway);
+  console.error('[inbox_hub]   typeof plugin.gateway?.startAccount:', typeof plugin.gateway?.startAccount);
   return plugin;
 }
 

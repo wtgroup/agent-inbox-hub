@@ -80,6 +80,117 @@ def get_trace_id() -> str:
     return _current_trace_id.get()
 
 
+# ── Task wrapper for traceId propagation ──────────────────────────────────────
+import asyncio
+import functools
+from typing import Callable, Any, Coroutine, Optional
+
+
+def trace_task(
+    func: Optional[Callable[..., Coroutine[Any, Any, Any]]] = None,
+    *,
+    trace_id: Optional[str] = None
+) -> Callable[..., Coroutine[Any, Any, Any]] | Callable[..., Callable[..., Coroutine[Any, Any, Any]]]:
+    """
+    装饰器/工厂：为异步函数自动传递 traceId。
+    
+    用法：
+        # 方式1：作为装饰器（自动捕获当前 traceId）
+        @trace_task
+        async def my_background_task():
+            logger.info("Processing...")
+        
+        # 方式2：作为装饰器并指定 traceId
+        @trace_task(trace_id="custom123")
+        async def my_background_task():
+            logger.info("Processing...")
+        
+        # 方式3：手动包装（自动捕获当前 traceId）
+        wrapped = trace_task(my_async_func)
+        asyncio.create_task(wrapped())
+        
+        # 方式4：手动包装并指定 traceId
+        wrapped = trace_task(my_async_func, trace_id="custom123")
+        asyncio.create_task(wrapped())
+    
+    Args:
+        func: 要包装的异步函数（可选，用于装饰器语法）
+        trace_id: 要使用的 traceId，如果为 None 则使用调用时的当前上下文
+    
+    Returns:
+        包装后的异步函数
+    """
+    
+    def decorator(
+        coro_func: Callable[..., Coroutine[Any, Any, Any]],
+        fixed_trace_id: Optional[str] = None
+    ) -> Callable[..., Coroutine[Any, Any, Any]]:
+        """内部装饰器实现"""
+        
+        # ✅ 在装饰器应用阶段捕获 traceId（外层），而不是在 wrapper 调用时
+        if fixed_trace_id is not None:
+            captured_trace_id = fixed_trace_id
+        else:
+            captured_trace_id = get_trace_id()
+        
+        @functools.wraps(coro_func)
+        async def wrapper(*args, **kwargs):
+            # 设置捕获到的 traceId 到当前 context
+            set_trace_id(captured_trace_id)
+            
+            try:
+                return await coro_func(*args, **kwargs)
+            finally:
+                # 清理（可选）
+                pass
+        
+        return wrapper
+    
+    # 判断是哪种调用方式：
+    # 1. @trace_task （无参数）- func 是异步函数
+    # 2. @trace_task(trace_id="xxx") （有参数）- func 是 None
+    # 3. trace_task(func) （手动包装）- func 是异步函数
+    # 4. trace_task(func, trace_id="xxx") （手动包装带参数）- func 是异步函数
+    
+    if func is not None:
+        # 情况 1 或 3：直接装饰/包装，没有指定 trace_id 参数
+        return decorator(func, fixed_trace_id=None)
+    else:
+        # 情况 2 或 4：返回装饰器，等待被应用
+        return lambda f: decorator(f, fixed_trace_id=trace_id)
+
+
+def schedule_trace_task(
+    coro_func: Callable[..., Coroutine[Any, Any, Any]],
+    trace_id: str = None,
+    *args,
+    **kwargs
+) -> asyncio.Task:
+    """
+    创建并调度一个带有 traceId 上下文的异步任务。
+    
+    这是 trace_task 的便捷版本，直接返回 asyncio.Task 对象。
+    
+    Args:
+        coro_func: 异步函数
+        trace_id: 要使用的 traceId，如果为 None 则使用当前上下文的 traceId
+        *args: 传递给异步函数的位置参数
+        **kwargs: 传递给异步函数的关键字参数
+    
+    Returns:
+        asyncio.Task 对象
+    
+    用法：
+        # 自动捕获当前 traceId
+        task = schedule_trace_task(my_async_func, arg1, arg2)
+        
+        # 指定特定的 traceId
+        task = schedule_trace_task(my_async_func, trace_id="custom123", arg1)
+    """
+    wrapped = trace_task(coro_func, trace_id=trace_id)
+    return asyncio.create_task(wrapped(*args, **kwargs))
+
+
 # ── traceId 日志格式化器 ───────────────────────────────────────────────────────
 import logging
 
