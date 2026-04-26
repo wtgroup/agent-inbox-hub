@@ -22,7 +22,6 @@ class MessageConfig(BaseModel):
 
 
 class Config(BaseModel):
-    inbox_root: str = "/mnt/fnnas/Team/Public/inbox"
     hub: HubConfig = HubConfig()
     delivery: DeliveryConfig = DeliveryConfig()
     message: MessageConfig = MessageConfig()

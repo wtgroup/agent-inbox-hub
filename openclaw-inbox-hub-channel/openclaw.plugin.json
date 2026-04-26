@@ -1,0 +1,19 @@
+{
+  "id": "inbox_hub",
+  "channels": [
+    "inbox_hub"
+  ],
+  "channelEnvVars": {
+    "inbox_hub": [
+      "INBOX_HUB_CHANNEL_TOKEN",
+      "INBOX_HUB_CHANNEL_URL",
+      "INBOX_HUB_ALLOWED_USER_IDS",
+      "INBOX_HUB_RATE_LIMIT"
+    ]
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}

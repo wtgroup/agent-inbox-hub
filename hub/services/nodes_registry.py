@@ -2,13 +2,15 @@
 节点注册表 — 内存 + 文件双写
 """
 from __future__ import annotations
-import json, time, threading
+import json, os, time, threading
 from pathlib import Path
 from typing import Optional
 
-META_DIR = Path("/mnt/fnnas/Team/Public/inbox/.meta")
+# 从配置模块导入
+from hub.services.config import INBOX_ROOT, META_DIR, CONFIG_FILE
+
 NODES_FILE = META_DIR / "nodes.json"
-CONFIG_FILE = META_DIR / "config.json"
+
 _lock = threading.RLock()
 
 
@@ -80,39 +82,3 @@ class NodesRegistry:
     @property
     def online_count(self) -> int:
         return sum(1 for n in self._nodes.values() if n.get("status") == "online")
-
-
-class ConfigStore:
-    def __init__(self):
-        self._config: dict = {}
-        self.load()
-
-    def load(self) -> None:
-        if CONFIG_FILE.exists():
-            self._config = json.loads(CONFIG_FILE.read_text())
-        else:
-            self._config = {
-                "inbox_root": "/mnt/fnnas/Team/Public/inbox",
-                "hub": {"host": "0.0.0.0", "port": 8080},
-                "delivery": {
-                    "retry_max": 3,
-                    "retry_delay_seconds": [5, 15, 60],
-                    "timeout_seconds": 30,
-                    "agent_chat_timeout": 60,
-                },
-                "message": {"max_size_kb": 1024, "expire_seconds": 300},
-                "agent_response_fields": ["reply", "text", "content", "result", "message"],
-            }
-
-    def save(self) -> None:
-        META_DIR.mkdir(parents=True, exist_ok=True)
-        CONFIG_FILE.write_text(json.dumps(self._config, ensure_ascii=False, indent=2))
-
-    def get(self, key: str = None):
-        if key is None:
-            return self._config
-        return self._config.get(key)
-
-    def update(self, updates: dict) -> None:
-        self._config.update(updates)
-        self.save()

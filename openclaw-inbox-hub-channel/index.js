@@ -4,7 +4,7 @@ import { defineBundledChannelEntry } from 'openclaw/plugin-sdk/channel-entry-con
 import { setHubRuntime, hubPlugin } from './api.js';
 
 const hubChannelEntry = defineBundledChannelEntry({
-    id: 'hub',
+    id: 'inbox_hub',
     name: 'Inbox Hub',
     description: 'Inbox Hub channel plugin for OpenClaw',
     importMetaUrl: import.meta.url,

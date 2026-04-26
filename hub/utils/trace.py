@@ -3,6 +3,10 @@ traceId 生成工具 — 基于 murmurhash3 的简短唯一 ID
 """
 import struct
 import zlib
+import time
+from fastapi import Request
+from starlette.middleware.base import BaseHTTPMiddleware
+
 
 # ── murmurhash3 ────────────────────────────────────────────────────────────────
 
@@ -110,3 +114,65 @@ class TraceIdFormatter(logging.Formatter):
         if not hasattr(record, "trace_id") or record.trace_id is None:
             record.trace_id = self._default_tid
         return super().format(record)
+
+
+
+class TraceIdMiddleware(BaseHTTPMiddleware):
+    """
+    FastAPI 中间件：为每个请求自动生成 traceId，并记录请求日志。
+    
+    功能：
+    1. 从请求头 X-Trace-Id 提取或生成新的 traceId
+    2. 将 traceId 注入到响应头
+    3. 设置 contextvars 供整个请求链路使用
+    4. 记录请求开始和结束的日志（包含耗时）
+    """
+
+    async def dispatch(self, request: Request, call_next):
+        # 1. 获取或生成 traceId
+        trace_id = request.headers.get("X-Trace-Id")
+        if not trace_id:
+            import uuid
+            import secrets
+            trace_id = generate_trace_id(f"{uuid.uuid4()}{secrets.token_hex(8)}".encode())
+        
+        # 2. 设置到 contextvars
+        set_trace_id(trace_id)
+        
+        # 3. 记录请求开始
+        start_time = time.time()
+        logger = logging.getLogger("hub.middleware")
+        adapter = TraceIdLoggerAdapter(logger, {})
+        
+        method = request.method
+        path = request.url.path
+        client_host = request.client.host if request.client else "unknown"
+        
+        adapter.info(f"→ {method} {path} from {client_host}")
+        
+        # 4. 处理请求
+        try:
+            response = await call_next(request)
+            
+            # 5. 注入 traceId 到响应头
+            response.headers["X-Trace-Id"] = trace_id
+            
+            # 6. 记录请求结束
+            process_time = time.time() - start_time
+            status_code = response.status_code
+            adapter.info(
+                f"← {method} {path} completed in {process_time:.3f}s "
+                f"[status={status_code}]"
+            )
+            
+            return response
+            
+        except Exception as e:
+            # 7. 记录异常
+            process_time = time.time() - start_time
+            adapter.error(
+                f"✗ {method} {path} failed after {process_time:.3f}s: "
+                f"{type(e).__name__}: {str(e)}",
+                exc_info=True
+            )
+            raise

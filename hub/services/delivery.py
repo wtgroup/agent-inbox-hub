@@ -1,11 +1,14 @@
 """
-消息投递服务 — Hub 透传 Hermes Webhook 模式
+消息投递服务 — Hub 单向投递模式
+
+注意：根据陛下的指示，废弃 /receive 接口，避免机器人之间无休止互相聊天。
+所有消息只通过 /inbox/send 一个入口，由 Hub 单向投递到目标节点。
+响应结果应通过其他机制（如文件、数据库）传递，而不是通过消息循环。
 
 Hub → Hermes: POST http://hermes:8644/webhooks/{route}
-  消息内容在 body，Hub URL 在 deliver_extra 中让 Hermes POST 响应回来
+  消息内容在 body，Agent 处理但不通过 Hub 返回响应
 
-Hermes → Hub: HubAdapter POST http://hub:8081/receive
-  Hub 收到后更新消息状态
+重要：Hermes HubAdapter 的 /receive 接口已废弃，避免循环
 """
 from __future__ import annotations
 import asyncio, time, httpx
@@ -46,19 +49,16 @@ def _log():
 
 class DeliveryService:
     """
-    投递服务：Hub 透传模式
+    投递服务：Hub 单向投递模式（避免机器人之间循环）
 
-    Hub 发消息时 POST 到目标 Agent 的 Hermes webhook 端点，
-    Hermes 处理后通过 HubAdapter POST 响应回 Hub /receive。
+    Hub 发消息时 POST 到目标 Agent 的 webhook 端点。
+    Agent 处理后不通过 Hub 返回响应，避免无休止互相聊天。
 
     投递参数（来自节点注册时的 chat_endpoint）：
       http://hermes_ip:8644/webhooks/{route_name}
 
-    deliver_extra（POST body 中携带，供 Hermes 渲染）：
-      {
-        "hub_url": "http://hub_ip:8081",
-        "msg_id": "hermes@openclaw-xxx-001.json"
-      }
+    注意：不再包含 hub_url 和 msg_id 在 deliver_extra 中，
+    因为 Hermes HubAdapter 的 /receive 接口已废弃。
     """
 
     def __init__(self, config: dict):
@@ -79,16 +79,15 @@ class DeliveryService:
 
     async def deliver(self, msg: Message) -> Optional[str]:
         """
-        投递消息到目标 Agent 的 Hermes Webhook。
+        单向投递消息到目标 Agent 的 Webhook。
 
         流程：
-        1. 查询节点 registry，找到 Hermes webhook URL
-        2. POST 到 Hermes /webhooks/{route}
-        3. Hermes 触发 Agent，HubAdapter POST 响应回 Hub /receive
-        4. Hub /receive 端点更新消息状态为 delivered + 附加回复
+        1. 查询节点 registry，找到 webhook URL
+        2. POST 消息到 Agent 端点
+        3. Agent 处理但不通过 Hub 返回响应
 
-        注意：本方法只负责 POST 消息，不等待响应。
-        响应由 Hub /receive 端点异步接收。
+        注意：本方法只负责单向投递，不等待响应，不期望回调。
+        响应结果应通过其他机制（如文件、数据库）传递。
         """
         target = self.get_node(msg.receiver)
         if not target:
@@ -122,19 +121,17 @@ class DeliveryService:
                 "text": msg.content,
             }
         else:
-            # hermes / 默认格式  要和 hermes 的 config.yml 呼应
+            # hermes / 默认格式 — 单向投递，不包含回调参数
             payload = {
-                "content" : msg.content,            # To Hermes agent 消息内容
-                "hub_url" : self.message_endpoint,  # 提示 Hermes 回复消息的回调地址
-                "msg_id"  : msg.id,
+                "content" : msg.content,             # To Hermes agent 消息内容
                 "reply_to": msg.reply_to,
-                "sender"  : msg.sender,             # 消息发送者，对应的，提示词里提示回复的目标
+                "sender"  : msg.sender,              # 消息发送者
                 "receiver": msg.receiver,
+                "callback": self.message_endpoint,   # 回调 URL"
             }
         _log().info(f"[delivery] payload for {msg.receiver}: {payload}")
 
-        # Hermes 会查找 route 对应的 deliver=hub 配置，
-        # 然后用 deliver_extra 中的 hub_url POST 响应回来
+        # Hermes 处理消息，但不通过 Hub 返回响应（避免机器人循环）
         try:
             async with httpx.AsyncClient(timeout=self._timeout) as client:
                 resp = await client.post(
@@ -154,10 +151,10 @@ class DeliveryService:
                         },
                     )
                     _log().info(
-                        f"[delivery] 消息 {msg.id} 已 POST 到 {msg.receiver} "
-                        f"{webhook_url}，等待 HubAdapter 回调"
+                        f"[delivery] 消息 {msg.id} 已单向投递到 {msg.receiver} "
+                        f"{webhook_url}（不等待响应，避免循环）"
                     )
-                    return None  # 响应由 /receive 端点处理
+                    return None  # 单向投递完成
                 else:
                     _log().error(
                         f"[delivery] {msg.receiver} 返回 {resp.status_code}: {resp.text[:200]}"

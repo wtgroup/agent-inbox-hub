@@ -1,4 +1,6 @@
-"""文件存储"""
+"""
+文件存储
+"""
 import json
 import aiofiles
 import os
@@ -6,7 +8,7 @@ from pathlib import Path
 from typing import List, Optional
 from datetime import datetime
 
-INBOX_ROOT = Path("/mnt/fnnas/Team/Public/inbox")
+from hub.services.config import INBOX_ROOT
 
 
 def get_node_dir(node_name: str, sub: str = "inbox") -> Path:

@@ -4,14 +4,13 @@ Hermes 节点轮询脚本
 定时检查 Hub 上的本节点收件箱，有新消息就通过飞书通知用户
 
 用法（crontab）：
-*/1 * * * * /usr/bin/python3 /mnt/fnnas/Team/Public/inbox/poller/hermes_poller.py
+*/1 * * * * /usr/bin/python3 /mnt/fnnas/Team/Public/agent-inbox-hub/poller/hermes_poller.py
 
 依赖：pip install httpx pyyaml requests
 """
-import sys
-sys.path.insert(0, '/mnt/fnnas/Team/Public/inbox')
+import sys, os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import os
 import json
 import time
 import logging
@@ -21,7 +20,8 @@ from poller.common.inbox_client import InboxClient
 # ======== 配置 ========
 HUB_URL = os.environ.get("INBOX_HUB_URL", "http://localhost:8080")
 NODE_NAME = os.environ.get("INBOX_NODE_NAME", "hermes")
-STATE_DIR = Path("/mnt/fnnas/Team/Public/inbox/.meta")
+_INBOX_ROOT = Path(os.environ.get("INBOX_ROOT", os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+STATE_DIR = _INBOX_ROOT / ".meta"
 STATE_FILE = STATE_DIR / f"last_id_{NODE_NAME}"
 
 # 飞书配置（可选，不配置则只打印）

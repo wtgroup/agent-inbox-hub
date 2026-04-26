@@ -11,8 +11,7 @@ from typing import Optional, List
 
 from hub.models.message import Message, MessageStatus
 from hub.models.session import Session
-
-INBOX_ROOT = Path(os.environ.get("INBOX_ROOT", "/mnt/fnnas/Team/Public/inbox"))
+from hub.services.config import INBOX_ROOT
 META_DIR = INBOX_ROOT / ".meta"
 CONV_DIR = INBOX_ROOT / "conversations"
 
@@ -193,17 +192,3 @@ def init_storage() -> None:
     nodes_file = META_DIR / "nodes.json"
     if not nodes_file.exists():
         _write_json(nodes_file, {"nodes": []})
-    config_file = META_DIR / "config.json"
-    if not config_file.exists():
-        _write_json(config_file, {
-            "inbox_root": str(INBOX_ROOT),
-            "hub": {"host": "0.0.0.0", "port": 8080},
-            "delivery": {
-                "retry_max": 3,
-                "retry_delay_seconds": [5, 15, 60],
-                "timeout_seconds": 30,
-                "agent_chat_timeout": 60,
-            },
-            "message": {"max_size_kb": 1024, "expire_seconds": 300},
-            "agent_response_fields": ["reply", "text", "content", "result", "message"],
-        })

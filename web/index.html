@@ -42,6 +42,7 @@ textarea { resize: vertical; min-height: 80px; width: 100%; }
 .btn:hover { background: #2a5a8a; }
 .btn:active { transform: scale(0.98); }
 .btn-success { background: #1e4020; border-color: #2a5a30; color: #4ade80; }
+.btn-info { background: #1e3a5f; border-color: #2a5a8a; color: #7dd3fc; }
 .btn-danger { background: #3a1e1e; border-color: #5a2a2a; color: #f87171; }
 .msg-content { max-width: 400px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .time { font-size: 12px; color: #555; }
@@ -59,16 +60,19 @@ textarea { resize: vertical; min-height: 80px; width: 100%; }
 .alert { padding: 12px 16px; background: #1e4020; border: 1px solid #2a5a30; border-radius: 6px; color: #4ade80; font-size: 14px; margin-bottom: 12px; }
 .alert-error { background: #3a1e1e; border-color: #5a2a2a; color: #f87171; }
 .alert-info { background: #1e3a5f; border-color: #2a5a8a; color: #7dd3fc; }
+.alert-success { background: #1e4020; border-color: #2a5a30; color: #4ade80; }
 </style>
 </head>
 <body>
 <div class="header">
   <h1>📨 Agent Inbox Hub</h1>
   <div class="tabs">
-    <button class="tab active" data-tab="dashboard">总览</button>
+    <button class="tab" data-tab="dashboard">总览</button>
+    <button class="tab" data-tab="sessions">会话</button>
     <button class="tab" data-tab="nodes">节点</button>
     <button class="tab" data-tab="messages">消息</button>
     <button class="tab" data-tab="send">发消息</button>
+    <button class="tab" data-tab="downloads">下载</button>
     <button class="tab" data-tab="config">配置</button>
   </div>
 </div>
@@ -84,6 +88,60 @@ textarea { resize: vertical; min-height: 80px; width: 100%; }
       <div class="panel-title">节点概览</div>
       <div id="node-stats"></div>
       <div id="node-list"></div>
+    </div>
+  </div>
+
+  <!-- Sessions -->
+  <div id="tab-sessions" class="hidden">
+    <div class="panel">
+      <div class="panel-title">会话管理</div>
+      <div style="margin-bottom:12px;display:flex;gap:8px;align-items:center;">
+        <button class="btn" onclick="loadSessions()">🔄 刷新会话</button>
+        <button class="btn" onclick="loadSessionStats()">📊 统计信息</button>
+        <button class="btn btn-danger" onclick="cleanupOldSessions()">🧹 清理过期会话</button>
+      </div>
+      <div id="session-stats" class="stat-grid"></div>
+      <div id="session-list" style="margin-top:16px;"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">限流配置</div>
+      <div style="margin-bottom:12px;font-size:13px;color:#888;">配置会话限制规则</div>
+      
+      <div class="form-row">
+        <label style="width:180px;font-size:13px;">每个节点最大并发数:</label>
+        <input id="limit-concurrent" type="number" min="1" max="20" value="3" style="width:80px;">
+      </div>
+      
+      <div class="form-row">
+        <label style="width:180px;font-size:13px;">最小间隔时间(秒):</label>
+        <input id="limit-interval" type="number" min="1" max="300" value="30" style="width:80px;">
+      </div>
+      
+      <div class="form-row">
+        <label style="width:180px;font-size:13px;">间隔内最大消息数:</label>
+        <input id="limit-messages" type="number" min="1" max="50" value="5" style="width:80px;">
+      </div>
+      
+      <div class="form-row">
+        <label style="width:180px;font-size:13px;">会话超时时间(小时):</label>
+        <input id="limit-timeout" type="number" min="1" max="24" value="1" style="width:80px;">
+      </div>
+      
+      <div style="margin-top:12px">
+        <button class="btn btn-success" onclick="updateRateLimitConfig()">💾 更新配置</button>
+      </div>
+      <div id="limit-result" style="margin-top:8px;"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">节点会话详情</div>
+      <div style="margin-bottom:12px;">
+        <select id="session-node-filter" onchange="loadNodeSessions()" style="width:200px;">
+          <option value="">选择节点...</option>
+        </select>
+      </div>
+      <div id="node-session-details"></div>
     </div>
   </div>
 
@@ -135,27 +193,40 @@ textarea { resize: vertical; min-height: 80px; width: 100%; }
     </div>
   </div>
 
-<!-- Messages -->
+<!-- Messages — IM 布局：左侧会话列表 + 中间消息列表 -->
   <div id="tab-messages" class="hidden">
-    <div class="panel">
-      <div class="panel-title">查看消息</div>
-      <div class="form-row">
-        <select id="msg-node" style="width:150px"></select>
-        <select id="msg-box" style="width:120px">
-          <option value="inbox">收件箱</option>
-          <option value="sent">已发送</option>
-        </select>
-        <select id="msg-status">
-          <option value="">全部状态</option>
-          <option value="pending">待投递</option>
-          <option value="delivered">已送达</option>
-          <option value="read">已读</option>
-          <option value="replied">已回复</option>
-          <option value="expired">已过期</option>
-        </select>
-        <button class="btn" onclick="loadMessages()">加载</button>
+    <!-- 工具栏：刷新按钮 -->
+    <div style="display:flex;align-items:center;gap:12px;padding:12px 16px;background:#1a1d27;border-bottom:1px solid #2a2d3a;">
+      <div style="font-size:13px;color:#7dd3fc;font-weight:600;">📨 消息</div>
+      <div style="margin-left:auto;display:flex;gap:8px;align-items:center;">
+        <input id="search-session" placeholder="搜索会话..." style="width:160px;background:#0f1117;border:1px solid #2a2d3a;color:#e0e0e0;padding:6px 10px;border-radius:6px;font-size:13px;" oninput="filterSessions()">
+        <button class="btn" onclick="loadAllConversations()">🔄 刷新</button>
       </div>
-      <div id="messages-list"></div>
+    </div>
+
+    <!-- IM 主布局：左侧会话列表 + 中间消息列表 -->
+    <div style="display:flex;height:calc(100vh - 130px);overflow:hidden;">
+
+      <!-- 左侧：会话列表 -->
+      <div style="width:300px;min-width:260px;border-right:1px solid #2a2d3a;display:flex;flex-direction:column;background:#16181f;overflow:hidden;">
+        <div id="sessions-list" style="flex:1;overflow-y:auto;padding:8px 0;">
+          <div class="empty">加载中...</div>
+        </div>
+      </div>
+
+      <!-- 中间：消息列表 -->
+      <div style="flex:1;display:flex;flex-direction:column;overflow:hidden;background:#0f1117;">
+        <!-- 当前会话顶栏 -->
+        <div id="chat-header" style="padding:12px 16px;border-bottom:1px solid #2a2d3a;display:flex;align-items:center;gap:12px;min-height:52px;background:#1a1d27;">
+          <div id="chat-header-name" style="font-weight:600;color:#7dd3fc;font-size:14px;">选择会话</div>
+          <div id="chat-header-meta" style="font-size:12px;color:#555;margin-left:auto;"></div>
+        </div>
+        <!-- 消息流 -->
+        <div id="chat-messages" style="flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:8px;">
+          <div class="empty" style="margin:auto;">👈 选择左侧会话查看消息</div>
+        </div>
+      </div>
+
     </div>
   </div>
 
@@ -169,18 +240,27 @@ textarea { resize: vertical; min-height: 80px; width: 100%; }
         <input id="send-to" placeholder="接收方节点名" style="width:150px">
       </div>
       <div class="form-row">
-        <select id="send-type" style="width:150px">
-          <option value="message">普通消息</option>
-          <option value="task">任务</option>
-        </select>
+        <input id="send-session-id" placeholder="会话ID（可选，继续现有会话）" style="flex:1;font-size:13px;">
+      </div>
+      <div class="form-row">
+        <input id="send-max-turns" type="number" min="1" max="100" value="10" placeholder="最大轮次" style="width:120px;font-size:13px;">
         <label style="display:flex;align-items:center;gap:6px;font-size:14px;color:#888;">
-          <input type="checkbox" id="send-expect-reply" checked> 期望回复
+          <input type="checkbox" id="send-requires-response"> 通过Hub返回响应
         </label>
       </div>
       <textarea id="send-content" placeholder="消息内容..."></textarea>
       <div style="margin-top:12px">
         <button class="btn btn-success" onclick="sendMessage()">发送</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Downloads -->
+  <div id="tab-downloads" class="hidden">
+    <div class="panel">
+      <div class="panel-title">插件下载</div>
+      <div id="downloads-info" class="empty">加载中...</div>
+      <div id="downloads-list" style="margin-top: 20px;"></div>
     </div>
   </div>
 
@@ -206,7 +286,8 @@ document.querySelectorAll('.tab').forEach(btn => {
     document.getElementById('tab-' + btn.dataset.tab).classList.remove('hidden');
     if (btn.dataset.tab === 'dashboard') loadDashboard();
     if (btn.dataset.tab === 'nodes') loadNodes();
-    if (btn.dataset.tab === 'messages') { loadNodeSelect(); loadMessages(); }
+    if (btn.dataset.tab === 'messages') { loadAllConversations(); }
+    if (btn.dataset.tab === 'downloads') loadDownloads();
     if (btn.dataset.tab === 'config') loadConfig();
   });
 });
@@ -269,6 +350,7 @@ function renderNodeList() {
       <div class="node-type">${n.type}</div>
       <div class="node-meta">${n.chat_endpoint}${n.secret ? ' · 🔒' : ''}</div>
       <button class="btn" style="margin-left:12px;padding:4px 10px;font-size:12px;" onclick="editNode('${n.name}')">✏️</button>
+      <button class="btn btn-info" style="margin-left:4px;padding:4px 10px;font-size:12px;" onclick="showAgentConfig('${n.name}', '${n.type}')">⚙️ 查看配置</button>
       <button class="btn btn-danger" style="margin-left:4px;padding:4px 10px;font-size:12px;" onclick="deleteNode('${n.name}')">🗑</button>
     </div>
   `).join('');
@@ -330,32 +412,157 @@ async function loadNodeSelect() {
   sel.innerHTML = currentNodes.map(n => `<option value="${n.name}">${n.name}</option>`).join('');
 }
 
-async function loadMessages() {
-  const node = document.getElementById('msg-node').value;
-  const box = document.getElementById('msg-box').value;
-  const status = document.getElementById('msg-status').value;
-  if (!node) { alert('请先选择节点', 'error', 'messages-list'); return; }
-  const data = await api(`/${node}/${box === 'inbox' ? '' : box}`);
-  let msgs = data[box] || [];
-  if (status) msgs = msgs.filter(m => m.status === status);
-  const div = document.getElementById('messages-list');
-  if (!msgs.length) {
-    div.innerHTML = '<div class="empty">暂无消息</div>';
+// ── IM 布局：会话列表 + 消息流 ──────────────────────────────────
+
+let _allSessions = [];   // 全部会话（用于过滤）
+let _currentSession = null; // 当前选中的 session_id
+
+async function loadAllConversations() {
+  const div = document.getElementById('sessions-list');
+  div.innerHTML = '<div class="empty">加载中...</div>';
+
+  const data = await api(`/conversations`);
+  const sessions = data.conversations || [];
+  _allSessions = sessions;
+  _currentSession = null;
+
+  // 重置消息区
+  resetChatPanel();
+
+  if (!sessions.length) {
+    div.innerHTML = '<div class="empty">暂无会话记录</div>';
     return;
   }
-  div.innerHTML = `<table><tr><th>ID</th><th>方向</th><th>内容</th><th>类型</th><th>状态</th><th>时间</th></tr>${
-    msgs.map(m => {
-      const isOut = m.from_node === node;
-      return `<tr>
-        <td style="font-size:12px;color:#555">${m.id}</td>
-        <td><span class="direction ${isOut ? 'direction-out' : 'direction-in'}">${isOut ? '→' : '←'}</span>${isOut ? m.to_node : m.from_node}</td>
-        <td class="msg-content">${m.content}</td>
-        <td>${m.type}</td>
-        <td><span class="status-badge status-${m.status}">${m.status}</span></td>
-        <td class="time">${new Date(m.created_at*1000).toLocaleString()}</td>
-      </tr>`;
-    }).join('')
-  }</table>`;
+
+  renderSessionsList(sessions);
+}
+
+function resetChatPanel() {
+  document.getElementById('chat-header-name').textContent = '选择会话';
+  document.getElementById('chat-header-meta').textContent = '';
+  document.getElementById('chat-messages').innerHTML =
+    '<div class="empty" style="margin:auto;">👈 选择左侧会话查看消息</div>';
+}
+
+function renderSessionsList(sessions) {
+  const div = document.getElementById('sessions-list');
+
+  if (!sessions.length) {
+    div.innerHTML = '<div class="empty">无匹配会话</div>';
+    return;
+  }
+
+  // 按最后消息时间倒序
+  sessions.sort((a, b) => {
+    const ta = a.last_message?.created_at || 0;
+    const tb = b.last_message?.created_at || 0;
+    return tb - ta;
+  });
+
+  div.innerHTML = sessions.map(s => {
+    const lm = s.last_message;
+    const preview = lm ? (lm.content || lm.text || lm.reply || '(无内容)').substring(0, 40) : '(无消息)';
+    const time = lm && lm.created_at ? _formatTime(lm.created_at) : '';
+    const sender = lm ? (lm.from || lm.sender || '?') : '?';
+    const status = lm ? (lm.status || '') : '';
+    const isActive = _currentSession === s.session_id ? 'background:#1e3a5f;' : '';
+    const sessionLabel = s.session_id.replace('@', ' ↔ ');
+    return `<div class="session-item ${_currentSession === s.session_id ? 'active' : ''}"
+      onclick="openChat('${s.session_id.replace(/'/g, "\\'")}')"
+      style="padding:10px 14px;cursor:pointer;border-bottom:1px solid #1f2333;transition:background 0.15s;${isActive}"
+      onmouseover="this.style.background='#1a1d27'"
+      onmouseout="this.style.background='${_currentSession === s.session_id ? '#1e3a5f' : 'transparent'}'">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+        <div style="font-weight:600;font-size:13px;color:#e0e0e0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:190px;">${sessionLabel}</div>
+        <div class="time" style="font-size:11px;flex-shrink:0;margin-left:6px;">${time}</div>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <div style="font-size:12px;color:#555;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px;">${sender}: ${preview}</div>
+        ${status ? `<span class="status-badge status-${status}" style="flex-shrink:0;margin-left:4px;">${status}</span>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function filterSessions() {
+  const q = document.getElementById('search-session').value.trim().toLowerCase();
+  if (!q) {
+    renderSessionsList(_allSessions);
+    return;
+  }
+  const filtered = _allSessions.filter(s =>
+    s.session_id.toLowerCase().includes(q) ||
+    (s.last_message?.content || '').toLowerCase().includes(q) ||
+    (s.last_message?.from || '').toLowerCase().includes(q)
+  );
+  renderSessionsList(filtered);
+}
+
+async function openChat(sessionId) {
+  _currentSession = sessionId;
+  renderSessionsList(_allSessions); // 刷新高亮
+
+  const headerName = document.getElementById('chat-header-name');
+  const headerMeta = document.getElementById('chat-header-meta');
+  const msgDiv = document.getElementById('chat-messages');
+
+  headerName.textContent = sessionId.replace('@', ' ↔ ');
+  headerMeta.textContent = '加载中...';
+  msgDiv.innerHTML = '<div class="empty">加载中...</div>';
+
+  const data = await api(`/conversations/${encodeURIComponent(sessionId)}?limit=100`);
+  const msgs = data.messages || [];
+  const total = data.total || msgs.length;
+
+  headerMeta.textContent = `${total} 条消息`;
+
+  if (!msgs.length) {
+    msgDiv.innerHTML = '<div class="empty">该会话暂无消息</div>';
+    return;
+  }
+
+  // 渲染消息气泡
+  msgDiv.innerHTML = msgs.map(m => {
+    const isOut = false; // 气泡方向暂不区分
+    const time = m.created_at ? new Date(m.created_at * 1000).toLocaleString() : '-';
+    const sender = m.from || '?';
+    const content = m.content || '(空)';
+    const status = m.status || '';
+    const replyTo = m.reply_to ? `<span style="font-size:11px;color:#4b9eff;margin-right:4px;">↩ ${m.reply_to}</span>` : '';
+    const statusIcon = status === 'delivered' ? ' ✓' : status === 'replied' ? ' ✓✓' : status === 'failed' ? ' ✗' : '';
+    const isSystem = sender === 'system' || sender === 'hub';
+
+    return `<div style="margin-bottom:12px;${isSystem ? 'opacity:0.6;' : ''}">
+      <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
+        <span style="font-weight:600;font-size:13px;color:${isSystem ? '#888' : '#7dd3fc'};">${sender}</span>
+        ${replyTo}
+        <span style="color:#444;font-size:11px;margin-left:auto;">${time}${statusIcon}</span>
+        ${status === 'failed' && m.error ? `<span style="color:#f87171;font-size:11px;">⚠ ${m.error}</span>` : ''}
+      </div>
+      <div style="background:#1a1d27;border:1px solid #2a2d3a;border-radius:8px;padding:10px 12px;font-size:14px;color:#ccc;white-space:pre-wrap;word-break:break-all;line-height:1.5;">${_escapeHtml(content)}</div>
+    </div>`;
+  }).join('');
+
+  // 滚动到底
+  msgDiv.scrollTop = msgDiv.scrollHeight;
+}
+
+function _escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function _formatTime(ts) {
+  if (!ts) return '';
+  const d = new Date(ts * 1000);
+  const now = new Date();
+  const diff = now - d;
+  if (diff < 86400000) return d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+  if (diff < 604800000) return d.toLocaleDateString([], {weekday: 'short', hour: '2-digit', minute: '2-digit'});
+  return d.toLocaleDateString([], {month: 'short', day: 'numeric'});
 }
 
 async function registerNode() {
@@ -397,33 +604,779 @@ async function sendMessage() {
   const from_node = document.getElementById('send-from').value.trim();
   const to_node = document.getElementById('send-to').value.trim();
   const content = document.getElementById('send-content').value.trim();
-  const type = document.getElementById('send-type').value;
-  const expect_reply = document.getElementById('send-expect-reply').checked;
+  const session_id = document.getElementById('send-session-id').value.trim();
+  const max_turns = parseInt(document.getElementById('send-max-turns').value) || 10;
+  const requires_response = document.getElementById('send-requires-response').checked;
+  
   if (!from_node || !to_node || !content) {
     alert('请填写完整', 'error', 'send-alert');
     return;
   }
+  
+  const body = {
+    from: from_node,
+    to: to_node,
+    content: content,
+    max_turns: max_turns,
+    requires_response: requires_response
+  };
+  
+  // 如果提供了session_id，添加到请求体
+  if (session_id) {
+    body.session_id = session_id;
+  }
+  
   const r = await api('/send', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({from_node, to_node, type, content, expect_reply})
+    body: JSON.stringify(body)
   });
+  
   if (r.error || r.status === 'error') {
     alert('发送失败: ' + (r.message || r.error), 'error', 'send-alert');
     return;
   }
-  alert(`消息已发送！ID: ${r.id}`, 'success', 'send-alert');
+  
+  // 显示会话信息
+  let message = `消息已发送！`;
+  if (r.session_id) {
+    message += ` 会话ID: ${r.session_id}`;
+  }
+  message += ` 文件会话ID: ${r.file_session_id}`;
+  message += ` 轮次: ${r.turn_count}/${r.max_turns}`;
+  
+  alert(message, 'success', 'send-alert');
   document.getElementById('send-content').value = '';
+  
+  // 如果创建了新会话，更新会话ID输入框以便后续继续
+  if (r.session_id && !session_id) {
+    document.getElementById('send-session-id').value = r.session_id;
+  }
+}
+
+
+async function loadDownloads() {
+  try {
+    const r = await fetch('/downloads');
+    const data = await r.json();
+    
+    if (!data.available_downloads || data.available_downloads.length === 0) {
+      document.getElementById('downloads-info').innerHTML = '<div class="empty">暂无插件包</div>';
+      return;
+    }
+    
+    let html = '';
+    for (const dl of data.available_downloads) {
+      html += `
+        <div class="panel" style="margin-bottom: 16px; background: #0f1117; border: 1px solid #2a5a8a;">
+          <div style="display: flex; align-items: center; margin-bottom: 12px;">
+            <div style="font-weight: 600; color: #7dd3fc; flex: 1;">${dl.name}</div>
+            <div style="font-size: 12px; color: #666;">${dl.size || ''}</div>
+          </div>
+          <div style="margin-bottom: 12px; font-size: 13px; color: #aaa;">${dl.description}</div>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <button class="btn" onclick="window.open('${dl.url}', '_blank')">⬇️ 下载 ZIP</button>
+            <button class="btn btn-success" onclick="copyToClipboard('${dl.install_command}')">📋 复制安装命令</button>
+            <div style="font-size: 12px; color: #666; margin-left: auto;">${dl.type || 'plugin'}</div>
+          </div>
+        </div>
+      `;
+    }
+    
+    document.getElementById('downloads-info').innerHTML = '<div class="section-title">可用插件包</div>';
+    document.getElementById('downloads-list').innerHTML = html;
+  } catch (e) {
+    document.getElementById('downloads-info').innerHTML = `<div class="alert alert-error">加载失败: ${e.message}</div>`;
+  }
+}
+
+function copyToClipboard(text) {
+  navigator.clipboard.writeText(text)
+    .then(() => {
+      // 创建更明显的提示
+      const alertDiv = document.createElement('div');
+      alertDiv.className = 'alert alert-success';
+      alertDiv.style.position = 'fixed';
+      alertDiv.style.top = '20px';
+      alertDiv.style.right = '20px';
+      alertDiv.style.zIndex = '9999';
+      alertDiv.style.padding = '16px 20px';
+      alertDiv.style.fontSize = '16px';
+      alertDiv.style.fontWeight = 'bold';
+      alertDiv.style.boxShadow = '0 4px 12px rgba(0,0,0,0.3)';
+      alertDiv.textContent = '✅ 已复制到剪贴板: ' + text;
+      document.body.appendChild(alertDiv);
+      setTimeout(() => alertDiv.remove(), 3000);
+    })
+    .catch(err => {
+      console.error('复制失败:', err);
+      // 如果剪贴板 API 失败，使用备用方法
+      alert('复制失败，请手动复制命令: ' + text);
+    });
+}
+
+function copyAgentConfig(nodeName, nodeType) {
+  const node = currentNodes.find(n => n.name === nodeName);
+  if (!node) {
+    alert('找不到节点: ' + nodeName, 'error');
+    return;
+  }
+
+  // Hub 的基本信息（从当前页面获取）
+  const hubHost = window.location.hostname;
+  const hubPort = window.location.port || (window.location.protocol === 'https:' ? 443 : 80);
+  const hubBaseUrl = `${window.location.protocol}//${hubHost}:${hubPort}`;
+  
+  let configText = '';
+  
+  if (nodeType === 'hermes') {
+    // Hermes 配置格式
+    configText = `# Hermes 配置文件 (~/.hermes/config.yaml) 需要添加的部分
+inbox_hub:
+  enabled: true
+  url: "${hubBaseUrl}/inbox"
+  token: "${node.secret || ''}"
+  node_name: "${node.name}"
+  # 可选配置
+  # heartbeat_interval: 30
+  # reconnect_delay: 10
+  # max_retries: 5
+
+# 注意：配置后需要重启 Hermes 或重新加载配置`;
+    
+  } else if (nodeType === 'openclaw') {
+    // OpenClaw 配置格式
+configText = `// OpenClaw 配置文件 (config.json) 需要添加的部分
+{
+  "channels": {
+    "inbox_hub": {
+      "enabled": true,
+      "url": "${hubBaseUrl}/inbox",
+"token": "${node.secret || ''}",
+      "node_name": "${node.name}"
+      // 可选配置
+      // "heartbeat_interval": 30,
+      // "reconnect_delay": 10,
+      // "max_retries": 5
+    }
+  }
+}
+
+// 注意：配置后需要重启 OpenClaw 或重新加载配置`;
+    
+  } else {
+    alert('不支持的节点类型: ' + nodeType, 'error');
+    return;
+  }
+
+  // 使用现有的 copyToClipboard 函数
+  copyToClipboard(configText);
 }
 
 async function loadConfig() {
   const r = await fetch('/inbox/.meta/config.json');
   const cfg = await r.json();
-  document.getElementById('config-content').innerHTML = `<pre style="font-size:13px;color:#aaa;line-height:1.6">${JSON.stringify(cfg, null, 2)}</pre>`;
+  document.getElementById('config-content').innerHTML = `<pre style=\"font-size:13px;color:#aaa;line-height:1.6\">${JSON.stringify(cfg, null, 2)}</pre>`;
 }
+
+// 当前查看的节点信息
+let currentConfigNode = null;
+
+// 从后端API获取hub的监听地址
+async function fetchHubInfo() {
+  try {
+    const response = await fetch('/health');
+    const data = await response.json();
+    // health 接口返回的信息可能不包含hub地址
+    // 需要从其他方式获取，或者前端页面已经知道
+    return null;
+  } catch (e) {
+    console.error('获取Hub信息失败:', e);
+    return null;
+  }
+}
+
+// 获取当前页面访问的Hub地址（用于显示给用户）
+function getHubDisplayUrl() {
+  const hubHost = window.location.hostname;
+  const hubPort = window.location.port || (window.location.protocol === 'https:' ? 443 : 80);
+  return `${window.location.protocol}//${hubHost}:${hubPort}`;
+}
+
+async function showAgentConfig(nodeName, nodeType) {
+  const node = currentNodes.find(n => n.name === nodeName);
+  if (!node) {
+    alert('找不到节点: ' + nodeName, 'error');
+    return;
+  }
+  
+  currentConfigNode = { name: nodeName, type: nodeType, node };
+  
+  // 显示加载状态
+  document.getElementById('config-modal-title').textContent = `节点配置: ${nodeName}`;
+  document.getElementById('config-modal-type').textContent = `(${nodeType})`;
+  document.getElementById('config-instructions-content').innerHTML = '<div style="color:#888;">加载中...</div>';
+  document.getElementById('config-editor').value = '正在生成配置...';
+  
+  // 显示模态框
+  const modal = document.getElementById('config-modal');
+  modal.classList.remove('hidden');
+  modal.style.display = 'flex';
+  
+  // 获取hub地址
+  const hubUrl = getHubDisplayUrl();
+  const token = node.secret || 'hub_channel_secret_token_2026';
+  
+  // 根据节点类型生成配置
+  let configText = '';
+  let instructions = '';
+  
+  if (nodeType === 'hermes') {
+    // Hermes 配置 - 根据陛下笔记的正确格式
+    configText = `# Hermes 配置文件 (~/.hermes/config.yaml)
+# 在 platforms.webhook.extra.routes 下新增 inbox_hub 节点
+
+platforms:
+  webhook:
+    enabled: true
+    host: 0.0.0.0
+    port: 8644
+    extra:
+      secret: ${token}
+      routes:
+        inbox_hub:
+          secret: ${token}
+          prompt: |-
+            【来自 {sender} 的消息】
+            {content}
+            ---
+            请处理完毕后，可以执行以下 curl 命令告知结果（不用回复就不要回复，避免无限聊天）：
+            curl -i -X POST \\
+               -H "Content-Type:application/json" \\
+               -d \\
+            '{
+              "from": "{receiver}",
+              "to": "{sender}",
+              "content":"你的回复内容"
+            }' \\
+             '{callback}'
+
+# prompt模板变量说明：
+# - sender：消息发送者，对应回复时的接收者
+# - receiver：消息接收者，对应回复时的发送者
+# - callback：消息回调发送的接口地址（由InboxHub路由消息时带过来）
+
+# 节点注册信息（在Hub控制面板注册时使用）：
+# 节点名称：${nodeName}
+# 节点类型：hermes
+# chat_endpoint：<填入Hermes机器能被Hub访问的IP>:8644/webhooks/inbox_hub
+# token：${token}
+`;
+    
+    instructions = `
+<div style="line-height:1.8;">
+<p style="margin-bottom:12px;"><strong>步骤：</strong></p>
+<ol style="margin:0;padding-left:20px;">
+  <li>打开 Hermes 配置文件：<code>~/.hermes/config.yaml</code></li>
+  <li>在 <code>platforms.webhook.extra.routes</code> 下新增 <code>inbox_hub</code> 节点</li>
+  <li>将左侧配置块复制到对应位置</li>
+  <li>保存文件</li>
+  <li>重启 Hermes：<code>hermes gateway --restart</code></li>
+  <li>在 Hub 控制面板注册此节点（节点名称：<code>${nodeName}</code>）</li>
+</ol>
+<p style="margin-top:12px;color:#7dd3fc;">
+💡 <code>{callback}</code> 是运行时变量，Hub 路由消息时会自动替换为实际回调地址
+</p>
+</div>
+`;
+    
+  } else if (nodeType === 'openclaw') {
+    // OpenClaw 配置 - 根据陛下笔记的正确格式
+    configText = `// OpenClaw 配置文件 (~/.openclaw/openclaw.json)
+// 新增自定义channel inbox_hub
+
+"channels": {
+    "inbox_hub": {
+      "enabled": true,
+      "dmPolicy": "open",
+      "accounts": {
+        "default": {
+          "enabled": true,
+          "hubUrl": "${hubUrl}",
+          "channelToken": "${token}",
+          "allowedUserIds": [],
+          "webhookPath": "/webhooks/inbox_hub",
+          "dangerouslyAllowInheritedWebhookPath": false,
+          "hubAccountName": "${nodeName}"
+        }
+      }
+    }
+  }
+`;
+    
+    instructions = `
+<div style="line-height:1.8;">
+<p style="margin-bottom:12px;"><strong>步骤：</strong></p>
+<ol style="margin:0;padding-left:20px;">
+  <li>安装 InboxHub 提供的 <code>openclaw-inbox-hub-channel</code> 插件</li>
+  <li>打开 OpenClaw 配置文件：<code>~/.openclaw/openclaw.json</code></li>
+  <li>在 <code>channels</code> 对象中添加左侧的配置块</li>
+  <li>保存文件</li>
+  <li>重启 OpenClaw</li>
+  <li>在 Hub 控制面板注册此节点（节点名称：<code>${nodeName}</code>）</li>
+</ol>
+<p style="margin-top:12px;color:#7dd3fc;">
+💡 Hub 地址：${hubUrl}
+</p>
+</div>
+`;
+    
+  } else {
+    document.getElementById('config-instructions-content').innerHTML = '<div class="alert alert-error">不支持的节点类型</div>';
+    document.getElementById('config-editor').value = '';
+    return;
+  }
+  
+  document.getElementById('config-instructions-content').innerHTML = instructions;
+  document.getElementById('config-editor').value = configText;
+}
+
+// 初始化配置模态框事件
+function initConfigModal() {
+  const modal = document.getElementById('config-modal');
+  const closeBtn = document.getElementById('close-config-modal');
+  const closeBtn2 = document.getElementById('close-config-modal-btn');
+  const copyBtn = document.getElementById('copy-config-btn');
+  const saveBtn = document.getElementById('save-config-btn');
+  
+  // 关闭模态框
+  const closeModal = () => {
+    modal.classList.add('hidden');
+    modal.style.display = 'none';
+    currentConfigNode = null;
+  };
+  
+  closeBtn.addEventListener('click', closeModal);
+  closeBtn2.addEventListener('click', closeModal);
+  
+  // 点击模态框背景关闭
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) {
+      closeModal();
+    }
+  });
+  
+  // 复制配置
+  copyBtn.addEventListener('click', () => {
+    const configText = document.getElementById('config-editor').value;
+    copyToClipboard(configText);
+  });
+  
+  // 保存配置（这里保存到浏览器的 localStorage，实际使用时可以保存到服务器）
+  saveBtn.addEventListener('click', () => {
+    const configText = document.getElementById('config-editor').value;
+    
+    // 这里可以添加保存到服务器的逻辑
+    // 目前先保存到 localStorage
+    if (currentConfigNode) {
+      const key = `hub_config_${currentConfigNode.name}`;
+      localStorage.setItem(key, configText);
+      
+      // 显示成功提示
+      copyToClipboard('配置已保存到浏览器本地存储（临时）');
+      
+      // 关闭模态框
+      setTimeout(closeModal, 1000);
+    }
+  });
+}
+
+// 会话管理相关函数
+async function apiSessions(path, opts={}) {
+  const base = window.location.origin + '/sessions';
+  const url = base + path;
+  try {
+    const resp = await fetch(url, opts);
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status}: ${await resp.text()}`);
+    }
+    return await resp.json();
+  } catch (err) {
+    console.error('apiSessions error:', err);
+    return { error: err.message };
+  }
+}
+
+async function loadSessions() {
+  const el = document.getElementById('session-list');
+  el.innerHTML = '<div class="empty">加载中...</div>';
+  
+  try {
+    const result = await apiSessions('/');
+    if (result.error) {
+      el.innerHTML = `<div class="alert alert-error">加载失败: ${result.error}</div>`;
+      return;
+    }
+    
+    const sessions = result.sessions || [];
+    if (sessions.length === 0) {
+      el.innerHTML = '<div class="empty">暂无会话</div>';
+      return;
+    }
+    
+    el.innerHTML = `
+      <table>
+        <thead>
+          <tr>
+            <th>会话ID</th>
+            <th>发送方 → 接收方</th>
+            <th>轮次</th>
+            <th>状态</th>
+            <th>创建时间</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${sessions.map(s => `
+            <tr>
+              <td style="font-size:12px;color:#888;">${s.session_id.substring(0, 20)}...</td>
+              <td>${s.sender} → ${s.receiver}</td>
+              <td>${s.turn_count}/${s.max_turns}</td>
+              <td><span class="status-badge ${getSessionStatusClass(s.status)}">${s.status}</span></td>
+              <td class="time">${formatTime(s.created_at)}</td>
+              <td>
+                <button class="btn" style="padding:4px 8px;font-size:12px;" onclick="viewSession('${s.session_id}')">查看</button>
+                <button class="btn btn-danger" style="padding:4px 8px;font-size:12px;" onclick="terminateSession('${s.session_id}')">终止</button>
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    `;
+  } catch (err) {
+    el.innerHTML = `<div class="alert alert-error">加载失败: ${err.message}</div>`;
+  }
+}
+
+function getSessionStatusClass(status) {
+  switch (status) {
+    case 'active': return 'status-pending';
+    case 'completed': return 'status-delivered';
+    case 'failed': return 'status-failed';
+    default: return 'status-pending';
+  }
+}
+
+async function loadSessionStats() {
+  const el = document.getElementById('session-stats');
+  el.innerHTML = '<div class="empty">加载中...</div>';
+  
+  try {
+    const result = await apiSessions('/stats/rate-limit');
+    if (result.error) {
+      el.innerHTML = `<div class="alert alert-error">加载失败: ${result.error}</div>`;
+      return;
+    }
+    
+    const stats = result.stats;
+    el.innerHTML = `
+      <div class="stat-card">
+        <div class="stat-value">${stats.total_sessions}</div>
+        <div class="stat-label">总会话</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value">${stats.active_sessions}</div>
+        <div class="stat-label">活跃会话</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value">${stats.completed_sessions}</div>
+        <div class="stat-label">已完成</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value">${stats.failed_sessions}</div>
+        <div class="stat-label">失败</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value">${Object.keys(stats.node_stats).length}</div>
+        <div class="stat-label">活跃节点</div>
+      </div>
+    `;
+  } catch (err) {
+    el.innerHTML = `<div class="alert alert-error">加载失败: ${err.message}</div>`;
+  }
+}
+
+async function cleanupOldSessions() {
+  if (!confirm('确定清理过期会话吗？')) return;
+  
+  try {
+    const result = await apiSessions('/cleanup', { method: 'POST' });
+    if (result.error) {
+      alert('清理失败: ' + result.error, 'error', 'session-stats');
+      return;
+    }
+    
+    alert('会话清理完成', 'success', 'session-stats');
+    loadSessions();
+    loadSessionStats();
+  } catch (err) {
+    alert('清理失败: ' + err.message, 'error', 'session-stats');
+  }
+}
+
+async function updateRateLimitConfig() {
+  const maxConcurrent = document.getElementById('limit-concurrent').value;
+  const minInterval = document.getElementById('limit-interval').value;
+  const maxMessages = document.getElementById('limit-messages').value;
+  const sessionTimeout = document.getElementById('limit-timeout').value;
+  
+  const resultEl = document.getElementById('limit-result');
+  resultEl.innerHTML = '<div class="empty">更新中...</div>';
+  
+  try {
+    const result = await apiSessions('/config/rate-limit', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        max_concurrent_per_node: parseInt(maxConcurrent),
+        min_interval_seconds: parseInt(minInterval),
+        max_messages_per_interval: parseInt(maxMessages),
+        session_timeout_hours: parseInt(sessionTimeout)
+      })
+    });
+    
+    if (result.error) {
+      resultEl.innerHTML = `<div class="alert alert-error">更新失败: ${result.error}</div>`;
+      return;
+    }
+    
+    resultEl.innerHTML = `
+      <div class="alert alert-success">
+        <strong>配置已更新</strong><br>
+        每个节点最大并发数: ${maxConcurrent}<br>
+        最小间隔时间: ${minInterval}秒<br>
+        间隔内最大消息数: ${maxMessages}<br>
+        会话超时时间: ${sessionTimeout}小时
+      </div>
+    `;
+    
+    // 重新加载统计信息
+    loadSessionStats();
+  } catch (err) {
+    resultEl.innerHTML = `<div class="alert alert-error">更新失败: ${err.message}</div>`;
+  }
+}
+
+async function loadNodeSessions() {
+  const nodeName = document.getElementById('session-node-filter').value;
+  if (!nodeName) {
+    document.getElementById('node-session-details').innerHTML = '<div class="empty">请选择节点</div>';
+    return;
+  }
+  
+  const el = document.getElementById('node-session-details');
+  el.innerHTML = '<div class="empty">加载中...</div>';
+  
+  try {
+    const result = await apiSessions('/nodes/' + encodeURIComponent(nodeName));
+    if (result.error) {
+      el.innerHTML = `<div class="alert alert-error">加载失败: ${result.error}</div>`;
+      return;
+    }
+    
+    const stats = result.stats;
+    el.innerHTML = `
+      <div style="margin-bottom: 16px;">
+        <div class="stat-grid">
+          <div class="stat-card">
+            <div class="stat-value">${stats.total_sessions}</div>
+            <div class="stat-label">总会话</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value">${stats.active_sessions}</div>
+            <div class="stat-label">活跃中</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value">${stats.completed_sessions}</div>
+            <div class="stat-label">已完成</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value">${stats.failed_sessions}</div>
+            <div class="stat-label">失败</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value">${stats.current_concurrency}</div>
+            <div class="stat-label">当前并发</div>
+          </div>
+        </div>
+      </div>
+      
+      <div style="font-size:14px;color:#888;margin-bottom:12px;">最近会话：</div>
+      <table>
+        <thead>
+          <tr>
+            <th>会话ID</th>
+            <th>对方节点</th>
+            <th>轮次</th>
+            <th>状态</th>
+            <th>更新时间</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${stats.sessions.slice(0, 10).map(s => `
+            <tr>
+              <td style="font-size:12px;color:#888;">${s.session_id.substring(0, 15)}...</td>
+              <td>${s.sender === nodeName ? '→ ' + s.receiver : '← ' + s.sender}</td>
+              <td>${s.turn_count}/${s.max_turns}</td>
+              <td><span class="status-badge ${getSessionStatusClass(s.status)}">${s.status}</span></td>
+              <td class="time">${formatTime(s.updated_at)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    `;
+  } catch (err) {
+    el.innerHTML = `<div class="alert alert-error">加载失败: ${err.message}</div>`;
+  }
+}
+
+async function viewSession(sessionId) {
+  try {
+    const result = await apiSessions('/' + encodeURIComponent(sessionId));
+    if (result.error) {
+      alert('查看会话失败: ' + result.error, 'error');
+      return;
+    }
+    
+    const session = result.session;
+    const details = JSON.stringify(session, null, 2);
+    
+    // 显示会话详情
+    const modal = document.createElement('div');
+    modal.style.cssText = 'position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 10000; display: flex; align-items: center; justify-content: center;';
+    modal.innerHTML = `
+      <div style="background: #0f1117; border: 1px solid #2a5a8a; border-radius: 12px; width: 800px; max-width: 90%; max-height: 90%; display: flex; flex-direction: column; overflow: hidden;">
+        <div style="padding: 20px; border-bottom: 1px solid #2a2d3a; display: flex; align-items: center; justify-content: space-between;">
+          <div style="font-size: 18px; font-weight: 600; color: #7dd3fc;">会话详情: ${sessionId.substring(0, 30)}...</div>
+          <button onclick="this.parentElement.parentElement.parentElement.remove()" style="background: none; border: none; color: #888; font-size: 24px; cursor: pointer; padding: 0; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 6px;">×</button>
+        </div>
+        <div style="flex: 1; overflow-y: auto; padding: 20px;">
+          <pre style="background: #0f1117; border: 1px solid #2a2d3a; border-radius: 8px; padding: 16px; font-family: monospace; font-size: 13px; color: #e0e0e0; white-space: pre-wrap; word-break: break-all;">${details}</pre>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  } catch (err) {
+    alert('查看会话失败: ' + err.message, 'error');
+  }
+}
+
+async function terminateSession(sessionId) {
+  if (!confirm(`确定终止会话 ${sessionId.substring(0, 20)}... 吗？`)) return;
+  
+  try {
+    const result = await apiSessions('/' + encodeURIComponent(sessionId), { method: 'DELETE' });
+    if (result.error) {
+      alert('终止会话失败: ' + result.error, 'error');
+      return;
+    }
+    
+    alert('会话已终止', 'success');
+    loadSessions();
+    loadSessionStats();
+  } catch (err) {
+    alert('终止会话失败: ' + err.message, 'error');
+  }
+}
+
+// 在加载节点时更新节点选择器
+async function updateNodeFilter() {
+  try {
+    const result = await apiNodes('');
+    const nodes = result.nodes || [];
+    const select = document.getElementById('session-node-filter');
+    
+    // 清空现有选项（保留第一个选项）
+    while (select.options.length > 1) {
+      select.remove(1);
+    }
+    
+    // 添加节点选项
+    nodes.forEach(node => {
+      const option = document.createElement('option');
+      option.value = node.name;
+      option.textContent = node.name + ' (' + node.type + ')';
+      select.appendChild(option);
+    });
+  } catch (err) {
+    console.error('更新节点过滤器失败:', err);
+  }
+}
+
+// 监听标签页切换，在切换到会话标签时加载数据
+document.addEventListener('DOMContentLoaded', function() {
+  const tabs = document.querySelectorAll('.tab');
+  tabs.forEach(tab => {
+    tab.addEventListener('click', function() {
+      if (this.dataset.tab === 'sessions') {
+        loadSessions();
+        loadSessionStats();
+        updateNodeFilter();
+      }
+    });
+  });
+});
 
 // init
 loadDashboard();
+// initConfigModal(); // 移到模态框HTML定义之后
 </script>
+
+<!-- 配置模态框 -->
+<div id="config-modal" class="hidden" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); z-index: 10000; align-items: center; justify-content: center;">
+  <div style="background: #0f1117; border: 1px solid #2a5a8a; border-radius: 12px; width: 800px; max-width: 90%; max-height: 90%; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 10px 40px rgba(0,0,0,0.5);">
+    <!-- 标题栏 -->
+    <div style="padding: 20px; border-bottom: 1px solid #2a2d3a; display: flex; align-items: center; justify-content: space-between;">
+      <div style="font-size: 18px; font-weight: 600; color: #7dd3fc;">
+        <span id="config-modal-title">Agent 配置</span>
+        <span id="config-modal-type" style="font-size: 14px; color: #aaa; margin-left: 12px;"></span>
+      </div>
+      <button id="close-config-modal" style="background: none; border: none; color: #888; font-size: 24px; cursor: pointer; padding: 0; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border-radius: 6px;">
+        ×
+      </button>
+    </div>
+    
+    <!-- 内容区域 -->
+    <div style="flex: 1; overflow-y: auto; padding: 20px;">
+      <!-- 配置使用说明 -->
+      <div id="config-instructions" style="margin-bottom: 20px; padding: 16px; background: #1a1d27; border: 1px solid #2a5a8a; border-radius: 8px; font-size: 14px; line-height: 1.6; color: #aaa;">
+        <div style="color: #7dd3fc; font-weight: 600; margin-bottom: 8px;">📋 如何使用此配置：</div>
+        <div id="config-instructions-content"></div>
+      </div>
+      
+      <!-- 配置编辑器 -->
+      <div style="margin-bottom: 20px;">
+        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
+          <div style="font-size: 14px; font-weight: 600; color: #7dd3fc;">配置内容：</div>
+          <button id="copy-config-btn" class="btn btn-success" style="padding: 6px 12px; font-size: 13px;">📋 复制配置</button>
+        </div>
+        <textarea id="config-editor" style="width: 100%; height: 300px; font-family: 'Monaco', 'Menlo', 'Consolas', monospace; font-size: 13px; line-height: 1.5;"></textarea>
+        <div style="font-size: 12px; color: #666; margin-top: 8px;">
+          提示：编辑后点击"保存配置"将更新配置到服务器（仅更新配置内容，不影响实际节点连接）
+        </div>
+      </div>
+      
+      <!-- 操作按钮 -->
+      <div style="display: flex; gap: 12px; justify-content: flex-end;">
+        <button id="save-config-btn" class="btn btn-success" style="padding: 10px 20px;">💾 保存配置</button>
+        <button id="close-config-modal-btn" class="btn" style="padding: 10px 20px;">关闭</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 初始化必须在模态框HTML加载之后 -->
+<script>initConfigModal();</script>
+
 </body>
 </html>

@@ -5,6 +5,7 @@ Hub 直调 Agent 模式，/inbox/send 返回即投递
 import os
 import sys
 import logging
+from pathlib import Path
 from logging.handlers import RotatingFileHandler
 
 # inbox/ 目录
@@ -15,11 +16,12 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 
 from hub.storage.session_storage import init_storage
-from hub.services.nodes_registry import NodesRegistry, ConfigStore
+from hub.services.nodes_registry import NodesRegistry
+from hub.services.config import ConfigStore
 from hub.services.delivery import DeliveryService
 from hub.services.delivery import set_nodes_registry_getter
-from hub.routers import inbox, conversations, nodes, notify, hub_integration
-from hub.utils.trace import TraceIdFormatter
+from hub.routers import inbox, conversations, nodes, notify, hub_integration, config, downloads, sessions
+from hub.utils.trace import TraceIdFormatter, TraceIdMiddleware
 
 
 # ── 日志配置 ───────────────────────────────────────────────────
@@ -59,6 +61,9 @@ def setup_logging(log_file: str = "/tmp/inboxhub/app.log") -> None:
 # ── App ─────────────────────────────────────────────────────
 app = FastAPI(title="Inbox Hub v3", version="3.0")
 
+# 添加 traceId 中间件（在所有其他中间件之前）
+app.add_middleware(TraceIdMiddleware)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -68,7 +73,7 @@ app.add_middleware(
 )
 
 # ── 初始化 ───────────────────────────────────────────────────
-INBOX_ROOT = os.environ.get("INBOX_ROOT", "/mnt/fnnas/Team/Public/inbox")
+INBOX_ROOT = Path(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 LOG_FILE = os.environ.get("HUB_LOG_FILE", "/tmp/inboxhub/app.log")
 
 # 确保日志目录存在
@@ -100,6 +105,29 @@ app.include_router(conversations.router)
 app.include_router(nodes.router)
 app.include_router(notify.router)
 app.include_router(hub_integration.router)
+app.include_router(config.router)
+app.include_router(downloads.router)
+app.include_router(sessions.router)
+
+# 注入 Hub URL 到 config router（让 Agent 知道回调地址）
+_cfg = config_store.get("hub")
+_hub_host = _cfg.get("host", "0.0.0.0")
+_hub_port = _cfg.get("port", 8080)
+# 优先用可被局域网访问的地址；如果配置了 public_url 则用那个
+_public_url = _cfg.get("public_url")
+if _public_url:
+    config.set_hub_url(_public_url.rstrip("/"))
+else:
+    # 探测本机 IP（生产环境建议在配置中指定 public_url）
+    import socket
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        local_ip = s.getsockname()[0]
+        s.close()
+    except Exception:
+        local_ip = "localhost"
+    config.set_hub_url(f"http://{local_ip}:{_hub_port}")
 
 
 # ── 健康检查 ─────────────────────────────────────────────────

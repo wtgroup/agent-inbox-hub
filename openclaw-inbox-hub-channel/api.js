@@ -71,7 +71,7 @@ const hubApprovalAuth = createResolvedApproverActionAuthAdapter({
 // =============================================================================
 
 function resolveAccount(cfg, accountId) {
-  const accountConfig = cfg?.channels?.hub;
+  const accountConfig = cfg?.channels?.inbox_hub;
   return resolveMergedAccountConfig({
     channelConfig: accountConfig,
     accounts: accountConfig?.accounts,
@@ -90,7 +90,7 @@ const { setRuntime: setHubRuntime, getRuntime: getHubRuntime } =
 // INBOUND CONTEXT
 // =============================================================================
 
-const CHANNEL_ID_INBOUND = 'hub';
+const CHANNEL_ID_INBOUND = 'inbox_hub';
 
 function buildHubInboundContext(params) {
   const { account, msg, sessionKey } = params;
@@ -120,7 +120,7 @@ function buildHubInboundContext(params) {
 // SESSION KEY
 // =============================================================================
 
-const CHANNEL_ID_SESSION = 'hub';
+const CHANNEL_ID_SESSION = 'inbox_hub';
 
 function buildHubInboundSessionKey(params) {
   return buildAgentSessionKey({
@@ -234,10 +234,10 @@ async function sendHubReply(hubUrl, messageId, from, to, content, allowInsecureS
   try {
     const res = await httpRequest(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload, timeout: HUB_REPLY_TIMEOUT_MS });
     if (res.statusCode >= 200 && res.statusCode < 300) return true;
-    console.error(`[hub] Failed to send reply: ${res.statusCode} ${res.body}`);
+    console.error(`[inbox_hub] Failed to send reply: ${res.statusCode} ${res.body}`);
     return false;
   } catch (err) {
-    console.error(`[hub] Error sending reply: ${err.message}`);
+    console.error(`[inbox_hub] Error sending reply: ${err.message}`);
     return false;
   }
 }
@@ -248,10 +248,10 @@ async function sendHubMessage(hubUrl, from, to, content, allowInsecureSsl) {
   try {
     const res = await httpRequest(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload, timeout: HUB_REPLY_TIMEOUT_MS });
     if (res.statusCode >= 200 && res.statusCode < 300) return true;
-    console.error(`[hub] Failed to send message: ${res.statusCode} ${res.body}`);
+    console.error(`[inbox_hub] Failed to send message: ${res.statusCode} ${res.body}`);
     return false;
   } catch (err) {
-    console.error(`[hub] Error sending message: ${err.message}`);
+    console.error(`[inbox_hub] Error sending message: ${err.message}`);
     return false;
   }
 }
@@ -281,7 +281,7 @@ function sanitizeInput(text) {
 // HTTP WEBHOOK HANDLER
 // =============================================================================
 
-const CHANNEL_ID_HTTP = 'hub';
+const CHANNEL_ID_HTTP = 'inbox_hub';
 const PREAUTH_MAX_BODY_BYTES = 64 * 1024;
 const PREAUTH_BODY_TIMEOUT_MS = 10_000;
 
@@ -443,7 +443,7 @@ function createHubWebhookHandler(deps) {
 // GATEWAY — route registration
 // =============================================================================
 
-const CHANNEL_ID_GW = 'hub';
+const CHANNEL_ID_GW = 'inbox_hub';
 const activeRouteUnregisters = new Map();
 
 function getRouteKey(account) {
@@ -499,13 +499,13 @@ const collectHubSecurityWarnings = createConditionalWarningCollector(
 // CHANNEL PLUGIN
 // =============================================================================
 
-const CHANNEL_ID_PLUGIN = 'hub';
+const CHANNEL_ID_PLUGIN = 'inbox_hub';
 
 // DEBUG: track when this plugin module is loaded
-console.error('[hub] api.js module loaded');
+console.error('[inbox_hub] api.js module loaded');
 
 function createHubPlugin() {
-  console.error('[hub] createHubPlugin() called');
+  console.error('[inbox_hub] createHubPlugin() called');
   const plugin = createChatChannelPlugin({
     base: {
       id: CHANNEL_ID_PLUGIN,
@@ -548,14 +548,14 @@ function createHubPlugin() {
       directory: createEmptyChannelDirectoryAdapter(),
       gateway: {
         startAccount: async (ctx) => {
-          console.error('[hub] BASE.gateway.startAccount CALLED! ctx.accountId:', ctx.accountId);
-          console.error('[hub] ctx.abortSignal:', ctx.abortSignal, 'aborted:', ctx.abortSignal?.aborted);
+          console.error('[inbox_hub] BASE.gateway.startAccount CALLED! ctx.accountId:', ctx.accountId);
+          console.error('[inbox_hub] ctx.abortSignal:', ctx.abortSignal, 'aborted:', ctx.abortSignal?.aborted);
           const { cfg, accountId, log, abortSignal } = ctx;
-          console.error('[hub] startAccount body entered');
-          log?.info?.(`[hub] startAccount called: accountId=${accountId}`);
-          console.error('[hub] cfg.channels?.hub =', JSON.stringify(cfg?.channels?.hub));
+          console.error('[inbox_hub] startAccount body entered');
+          log?.info?.(`[inbox_hub] startAccount called: accountId=${accountId}`);
+          console.error('[inbox_hub] cfg.channels?.inbox_hub =', JSON.stringify(cfg?.channels?.inbox_hub));
           const account = resolveAccount(cfg, accountId);
-          log?.info?.(`[hub] resolved account: enabled=${account.enabled}, hubUrl=${account.hubUrl}`);
+          log?.info?.(`[inbox_hub] resolved account: enabled=${account.enabled}, hubUrl=${account.hubUrl}`);
           if (!validateHubGatewayAccountStartup({ cfg, account, accountId, log }).ok) {
             return waitUntilAbort(abortSignal);
           }
@@ -612,7 +612,7 @@ function createHubPlugin() {
       },
     },
   });
-  console.error('[hub] createChatChannelPlugin returned');
+  console.error('[inbox_hub] createChatChannelPlugin returned');
   console.error('[hub]   plugin keys:', Object.keys(plugin).join(', '));
   console.error('[hub]   typeof plugin.gateway:', typeof plugin.gateway);
   console.error('[hub]   typeof plugin.gateway?.startAccount:', typeof plugin.gateway?.startAccount);
@@ -620,7 +620,7 @@ function createHubPlugin() {
 }
 
 const hubPlugin = createHubPlugin();
-console.error('[hub] hubPlugin created, id:', hubPlugin.id, 'gateway:', typeof hubPlugin.gateway, 'gatewayMethods:', typeof hubPlugin.gatewayMethods);
+console.error('[inbox_hub] hubPlugin created, id:', hubPlugin.id, 'gateway:', typeof hubPlugin.gateway, 'gatewayMethods:', typeof hubPlugin.gatewayMethods);
 
 // =============================================================================
 // EXPORTS

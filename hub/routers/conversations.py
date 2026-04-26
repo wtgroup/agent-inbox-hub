@@ -42,6 +42,13 @@ async def get_conversation(
     }
 
 
+@router.get("/conversations")
+async def list_all_conversations() -> dict:
+    """列出所有会话（不依赖节点注册表，直接读文件系统）"""
+    sessions = list_sessions()
+    return {"conversations": sessions}
+
+
 @router.get("/{node}/conversations")
 async def get_node_conversations(node: str) -> dict:
     """列出某节点参与的所有会话"""
